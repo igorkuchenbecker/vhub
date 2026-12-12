@@ -26,3 +26,26 @@ Comando: `node measure/sync.ts`, 45 s, faixa de cliques + arpejo, correção com
 **Limitações:** headless sem saída de áudio real; mesmo computador (relógios idênticos, então a estimativa de
 relógio não foi realmente posta à prova); nenhum celular, nenhum Bluetooth. Pendente: rodada no computador
 e no celular do Igor.
+
+## PoC 2 · YouTube sincronizado
+
+**Não medido.** Implementado em `poc/02-youtube/`, mas o ambiente de nuvem onde foi escrito não
+alcança youtube.com. Primeira medição pendente no computador do Igor (ver README do PoC).
+
+## PoC 3 · sala com personagens
+
+**Rodada 1 · 2026-12-12 · ambiente de nuvem (Linux, Chrome headless, 1440×900)**
+
+Comando: `npm run bots -- 29` e `node measure/avatars.ts`, 20 a 30 s, com faixa tocando, votos e chat.
+
+| Medida | Resultado | Meta (HIPÓTESE) |
+| --- | --- | --- |
+| Personagens na sala | 30 (29 bots + 1 medidor) | 30 |
+| Quadros/s | média 60, mínimo 59 | ≥ 55 no desktop |
+| Recebido por cliente | média 1,1 KB/s, pico 1,7 KB/s | < 5 KB/s |
+
+![Captura da sala com 30 personagens](img/poc3-sala.png)
+
+**Leitura:** neste ambiente, HTML/SVG cumpre a meta com folga, sem precisar de canvas.
+**Limitações:** headless com renderização por software em máquina de 4 núcleos; nenhum celular testado
+(meta: ≥ 30 quadros/s). Pendente: rodada no celular do Igor.

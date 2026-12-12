@@ -12,7 +12,7 @@ import {
   type PlaybackState,
   type Track,
 } from "../shared/room.ts";
-import { PROTOCOL_VERSION, parseClientMessage, type Member, type ServerMessage } from "../shared/protocol.ts";
+import { ACCESSORIES, PROTOCOL_VERSION, SPECIES, parseClientMessage, type Accessory, type Member, type ServerMessage, type Species } from "../shared/protocol.ts";
 import { OrderedDelayQueue, parseNetSim } from "../shared/netsim.ts";
 import { clampDestination, positionAt } from "../shared/space.ts";
 
@@ -20,6 +20,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 /** Quanto tempo (ms) um membro desconectado continua na sala como "ausente". */
 const RECONNECT_GRACE = 30_000;
 const MAX_CHAT = 500;
+const REACTIONS = new Set(["❤️", "🔥", "👏", "🎵", "😂", "👀"]);
 
 export const CATALOG: Track[] = [
   { id: "click-60", title: "Faixa de cliques (60 s)", duration: 60_000, provider: "local", source: "/audio/click-60.wav", addedBy: "catalog" },
@@ -39,6 +40,27 @@ interface Session {
 
 let state: PlaybackState = initialState();
 const seen = new Set<string>();
+/** Votos da faixa atual (estilo "woot/meh"). Zeram quando a faixa muda. */
+let votes = { trackKey: "", woot: new Set<string>(), meh: new Set<string>() };
+
+function trackKey(s: PlaybackState): string {
+  return s.current ? `${s.current.id}@${s.startedAt}` : "";
+}
+
+function votesMessage(): ServerMessage {
+  return { type: "votes", trackKey: votes.trackKey, woot: [...votes.woot], meh: [...votes.meh] };
+}
+
+/** Chamado sempre que o estado muda: zera votos se a faixa trocou. */
+function setState(next: PlaybackState): void {
+  state = next;
+  broadcast({ type: "state", state });
+  const key = trackKey(state);
+  if (key !== votes.trackKey) {
+    votes = { trackKey: key, woot: new Set(), meh: new Set() };
+    broadcast(votesMessage());
+  }
+}
 const sessions = new Map<string, Session>();
 
 function send(s: Session, msg: ServerMessage): void {
@@ -93,8 +115,7 @@ function handle(session: Session, raw: string): void {
       state = advanceIfEnded(state, now);
       const r = applyCommand(state, env, now, seen);
       if (r.accepted) {
-        state = r.state;
-        broadcast({ type: "state", state });
+        setState(r.state);
       } else if (r.reason !== "duplicate") {
         send(session, { type: "rejected", commandId: env.id, reason: r.reason, state });
       }
@@ -124,6 +145,19 @@ function handle(session: Session, raw: string): void {
       broadcast({ type: "chat", memberId: session.member.id, text, at: now });
       return;
     }
+    case "vote": {
+      if ((msg.vote !== "woot" && msg.vote !== "meh") || !votes.trackKey) return;
+      const id = session.member.id;
+      votes.woot.delete(id);
+      votes.meh.delete(id);
+      votes[msg.vote].add(id);
+      broadcast(votesMessage());
+      return;
+    }
+    case "react":
+      if (typeof msg.emoji !== "string" || !REACTIONS.has(msg.emoji)) return;
+      broadcast({ type: "react", memberId: session.member.id, emoji: msg.emoji });
+      return;
     case "hello":
       return; // hello só vale como primeira mensagem
   }
@@ -151,6 +185,8 @@ function startSession(ws: WebSocket, url: URL, firstRaw: string): Session | null
         id,
         name: String(hello.name ?? "anônimo").slice(0, 24) || "anônimo",
         color: /^#[0-9a-f]{6}$/i.test(String(hello.color)) ? hello.color : "#7ee0b0",
+        species: (SPECIES as readonly string[]).includes(String(hello.species)) ? (hello.species as Species) : "kid",
+        accessory: (ACCESSORIES as readonly string[]).includes(String(hello.accessory)) ? (hello.accessory as Accessory) : "none",
         status: "listening",
         ...spot,
       },
@@ -171,6 +207,7 @@ function startSession(ws: WebSocket, url: URL, firstRaw: string): Session | null
   broadcast({ type: "member-status", memberId: session.member.id, status: "listening" }, session.member.id);
   state = advanceIfEnded(state, Date.now());
   send(session, { type: "welcome", memberId: session.member.id, serverNow: Date.now(), state, members: members(), catalog: CATALOG });
+  send(session, votesMessage());
   return session;
 }
 
@@ -208,6 +245,8 @@ wss.on("connection", (ws, req) => {
     broadcast({ type: "member-status", memberId: s.member.id, status: "away" });
     s.removeTimer = setTimeout(() => {
       sessions.delete(s.member.id);
+      votes.woot.delete(s.member.id);
+      votes.meh.delete(s.member.id);
       broadcast({ type: "member-left", memberId: s.member.id });
     }, RECONNECT_GRACE);
   });
@@ -216,10 +255,7 @@ wss.on("connection", (ws, req) => {
 // Avança a fila quando uma faixa termina, mesmo sem ninguém mandar comando.
 setInterval(() => {
   const next = advanceIfEnded(state, Date.now());
-  if (next !== state) {
-    state = next;
-    broadcast({ type: "state", state });
-  }
+  if (next !== state) setState(next);
 }, 250);
 
 http.listen(PORT, () => {
