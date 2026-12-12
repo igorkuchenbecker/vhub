@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vhub · PoC 2 · YouTube sincronizado</title>
+  <link rel="stylesheet" href="/shared/client/base.css">
+  <style>
+    /* Regras do YouTube: player visível, pelo menos 200×200, nada sobreposto, um player por tela. */
+    #player-wrap { width: 480px; max-width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
+    #player-wrap iframe { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body class="page">
+<main>
+  <h1>PoC 2 · YouTube sincronizado</h1>
+  <p class="muted" id="net"></p>
+
+  <div class="card" id="gate">
+    <p>Cada pessoa assiste no player oficial do YouTube, no próprio navegador. A sala só sincroniza qual vídeo e em que ponto.</p>
+    <button class="primary" id="enter">Entrar e assistir</button>
+  </div>
+
+  <div class="card" id="room" hidden>
+    <div id="player-wrap"><div id="player"></div></div>
+    <p id="notice" class="bad" role="status"></p>
+    <p id="now" class="big">Nada tocando</p>
+    <p class="muted" id="pos"></p>
+    <div class="row">
+      <button id="play">Tocar</button>
+      <button id="pause">Pausar</button>
+      <button id="skip">Pular</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label for="vid">Id ou link do vídeo</label>
+      <input id="vid" size="28" placeholder="https://www.youtube.com/watch?v=…">
+      <button id="add">Adicionar</button>
+    </div>
+    <label class="row" style="margin-top:10px"><input type="checkbox" id="rate"> Experimental: corrigir também com velocidade (a API não garante)</label>
+  </div>
+
+  <div class="card" id="metrics" hidden>
+    <h2>Sincronização</h2>
+    <p>Desvio atual: <span id="drift" class="big">–</span></p>
+    <p class="muted" id="stats"></p>
+    <p class="muted" id="counters"></p>
+    <div class="row">
+      <button id="drop">Simular queda de 10 s</button>
+      <button id="csv">Baixar CSV</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Na sala</h2>
+    <ul class="plain" id="members" aria-live="polite"></ul>
+    <h2 style="margin-top:12px">Fila</h2>
+    <ol id="queue"></ol>
+  </div>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
