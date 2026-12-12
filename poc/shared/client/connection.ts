@@ -1,7 +1,14 @@
 // Conexão do navegador com a sala: reconexão, relógio e envio de comandos.
 import { estimateOffset, type ClockSample } from "../clock.ts";
-import { PROTOCOL_VERSION, type ClientMessage, type Member, type ServerMessage } from "../protocol.ts";
+import { PROTOCOL_VERSION, type Accessory, type ClientMessage, type Member, type ServerMessage, type Species } from "../protocol.ts";
 import { initialState, type Command, type PlaybackState, type Track } from "../room.ts";
+
+export interface Profile {
+  name: string;
+  color: string;
+  species?: Species;
+  accessory?: Accessory;
+}
 
 export interface RoomEvents {
   onState?(state: PlaybackState): void;
@@ -25,11 +32,11 @@ export class RoomConnection {
   private retry = 0;
   private pingTimer: number | undefined;
 
-  private readonly profile: { name: string; color: string };
+  private readonly profile: Profile;
   private readonly events: RoomEvents;
   private readonly url: string;
 
-  constructor(profile: { name: string; color: string }, events: RoomEvents = {}, url = defaultUrl()) {
+  constructor(profile: Profile, events: RoomEvents = {}, url = defaultUrl()) {
     this.profile = profile;
     this.events = events;
     this.url = url;

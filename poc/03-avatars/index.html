@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vhub · PoC 3 · sala com personagens</title>
+  <link rel="stylesheet" href="/shared/client/base.css">
+  <link rel="stylesheet" href="./room.css">
+</head>
+<body>
+  <!-- Entrada: escolher o personagem. -->
+  <div id="gate" class="gate">
+    <form id="gate-form" class="card gate-card">
+      <h1>Entrar na sala</h1>
+      <label>Seu nome <input id="g-name" maxlength="24" required></label>
+      <fieldset>
+        <legend>Personagem</legend>
+        <div id="g-species" class="species"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Cor</legend>
+        <div id="g-colors" class="row"></div>
+      </fieldset>
+      <label>Acessório
+        <select id="g-acc">
+          <option value="none">nenhum</option>
+          <option value="beanie">gorro</option>
+          <option value="cap">boné</option>
+          <option value="goggles">óculos</option>
+        </select>
+      </label>
+      <button class="primary" type="submit">Entrar na sala</button>
+    </form>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <strong class="logo">vhub</strong>
+      <div class="now">
+        <span class="label">Tocando agora</span>
+        <span id="now-title">Nada tocando</span>
+      </div>
+      <div class="viz" aria-hidden="true"></div>
+      <span class="count" title="Pessoas na sala"><span aria-hidden="true">👥</span> <span id="count">0</span></span>
+      <button id="toggle-metrics" class="ghost" aria-pressed="false">Métricas</button>
+    </header>
+
+    <main class="stage-wrap">
+      <div class="tv">
+        <svg id="scene" viewBox="0 0 960 600" role="application" tabindex="0"
+             aria-label="Pista. Clique para andar ou use as setas do teclado.">
+          <defs>
+            <pattern id="checker" width="80" height="80" patternUnits="userSpaceOnUse">
+              <rect width="80" height="80" fill="#1d3b3a"/>
+              <rect width="40" height="40" fill="#2a8f6a"/>
+              <rect x="40" y="40" width="40" height="40" fill="#2a8f6a"/>
+            </pattern>
+            <radialGradient id="spot" cx="50%" cy="0%" r="80%">
+              <stop offset="0" stop-color="#ff6b6b" stop-opacity=".35"/>
+              <stop offset="1" stop-color="#ff6b6b" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="960" height="600" fill="url(#checker)"/>
+          <rect width="960" height="600" fill="url(#spot)"/>
+          <!-- Telão (no produto: o vídeo do YouTube fica aqui, visível, como pedem as regras) -->
+          <g id="screen">
+            <rect x="330" y="-10" width="300" height="50" rx="6" fill="#0d1030" stroke="#16122b" stroke-width="4"/>
+          </g>
+          <!-- Cabine de DJ -->
+          <g id="booth">
+            <g id="dj-slot"></g>
+            <rect x="400" y="40" width="160" height="50" rx="8" fill="#242a5c" stroke="#16122b" stroke-width="4"/>
+            <circle cx="440" cy="62" r="12" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
+            <circle cx="520" cy="62" r="12" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
+            <text id="dj-name" x="480" y="110" text-anchor="middle" class="dj-label"></text>
+          </g>
+          <!-- Sofá -->
+          <g id="sofa">
+            <rect x="60" y="470" width="240" height="80" rx="18" fill="#7a3e7a" stroke="#16122b" stroke-width="4"/>
+            <rect x="72" y="500" width="216" height="40" rx="10" fill="#9a4f9a" stroke="#16122b" stroke-width="3"/>
+          </g>
+          <g id="crowd"></g>
+        </svg>
+      </div>
+      <div class="booth-controls">
+        <button id="meh" class="vote meh" aria-pressed="false">Meh <span id="meh-n">0</span></button>
+        <div class="reacts" id="reacts" aria-label="Reações"></div>
+        <button id="woot" class="vote woot" aria-pressed="false">Curti! <span id="woot-n">0</span></button>
+      </div>
+      <details class="queue">
+        <summary>Fila (colaborativa) · <span id="queue-n">0</span></summary>
+        <ol id="queue"></ol>
+        <div class="row">
+          <select id="track" aria-label="Faixa de teste"></select>
+          <button id="add">Adicionar</button>
+          <button id="skip">Pular</button>
+        </div>
+        <p class="muted small">O som está no PoC 1; aqui só o estado da sala e quem é o DJ.</p>
+      </details>
+      <div id="metrics" class="metrics" hidden aria-live="off"></div>
+    </main>
+
+    <aside class="chat" aria-label="Chat">
+      <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
+        <button type="submit" aria-label="Enviar">➤</button>
+      </form>
+    </aside>
+
+    <section class="sr-only" aria-live="polite">
+      <h2>Quem está na sala</h2>
+      <ul id="sr-members"></ul>
+    </section>
+  </div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
