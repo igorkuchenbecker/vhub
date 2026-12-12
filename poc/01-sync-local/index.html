@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vhub · PoC 1 · sincronização local</title>
+  <link rel="stylesheet" href="/shared/client/base.css">
+</head>
+<body class="page">
+<main>
+  <h1>PoC 1 · sincronização com áudio local</h1>
+  <p class="muted" id="net"></p>
+
+  <div class="card" id="gate">
+    <p>O navegador só libera áudio depois de um toque. Você entra no ponto em que a sala está.</p>
+    <button class="primary" id="enter">Entrar e ouvir</button>
+  </div>
+
+  <div class="card" id="room" hidden>
+    <h2>Tocando agora</h2>
+    <p id="now" class="big">Nada tocando</p>
+    <p class="muted" id="pos"></p>
+    <div class="row">
+      <button id="play">Tocar</button>
+      <button id="pause">Pausar</button>
+      <button id="skip">Pular</button>
+      <button id="back">−10 s</button>
+      <button id="fwd">+10 s</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label for="track">Adicionar à fila</label>
+      <select id="track"></select>
+      <button id="add">Adicionar</button>
+    </div>
+  </div>
+
+  <div class="card" id="metrics" hidden>
+    <h2>Sincronização</h2>
+    <p>Desvio atual: <span id="drift" class="big">–</span></p>
+    <p class="muted" id="stats"></p>
+    <div class="row">
+      <button id="drop">Simular queda de 10 s</button>
+      <button id="csv">Baixar CSV</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Na sala</h2>
+    <ul class="plain" id="members" aria-live="polite"></ul>
+    <h2 style="margin-top:12px">Fila</h2>
+    <ol id="queue"></ol>
+  </div>
+
+  <audio id="audio" preload="auto"></audio>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

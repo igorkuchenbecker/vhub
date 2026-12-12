@@ -1,0 +1,29 @@
+{
+  "name": "vhub-poc",
+  "private": true,
+  "description": "Provas de conceito descartáveis do vhub (Technical Research). Não é código de produto.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "gen:audio": "node 01-sync-local/gen-audio.ts",
+    "server": "node 01-sync-local/server.ts",
+    "web": "vite",
+    "dev": "npm run gen:audio && (npm run server & npm run web)",
+    "bots": "node 03-avatars/bots.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "measure:sync": "node measure/sync.ts",
+    "measure:avatars": "node measure/avatars.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.2"
+  }
+}

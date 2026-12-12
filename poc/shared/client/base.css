@@ -1,0 +1,45 @@
+/* Tema provisório: noite azul-marinho com neon verde e coral (direção de arte do Igor). */
+:root {
+  --bg: #121633;
+  --panel: #1b2047;
+  --panel-2: #242a5c;
+  --line: #3a4180;
+  --text: #e9ecff;
+  --muted: #9aa3d6;
+  --neon: #4ef0a0;
+  --coral: #ff6b6b;
+  --gold: #ffd36b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.page main { max-width: 760px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+a { color: var(--neon); }
+code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+.links li { margin: 6px 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+button {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer;
+}
+button:hover { border-color: var(--neon); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--neon); outline-offset: 2px; }
+button.primary { background: var(--neon); color: #0b1a14; border-color: var(--neon); font-weight: 600; font-size: 17px; padding: 12px 20px; }
+input, select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muted { color: var(--muted); }
+.big { font-size: 28px; font-variant-numeric: tabular-nums; }
+.ok { color: var(--neon); }
+.bad { color: var(--coral); }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: 3px 0; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
