@@ -2,7 +2,7 @@
   "name": "vhub-poc",
   "private": true,
   "description": "Provas de conceito descartáveis do vhub (Technical Research). Não é código de produto.",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22.18"

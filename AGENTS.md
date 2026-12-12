@@ -5,8 +5,9 @@ do projeto; em caso de dúvida, pergunte ao Igor.
 
 ## Fase atual
 
-**Technical Research.** Existem três PoCs descartáveis em `poc/`. Não há código de produto.
-Discovery: `docs/research/2026-12-12-discovery.md`. Resultados: `docs/research/poc-results.md`.
+**Product & Architecture Design** (só documentos). Produto: `docs/PRODUCT.md`. Arquitetura:
+`docs/ARCHITECTURE.md`. Decisões: `docs/adr/`. Os PoCs descartáveis seguem em `poc/`; não há código
+de produto. Discovery: `docs/research/2026-12-12-discovery.md`. PoCs: `docs/research/poc-results.md`.
 
 ## Princípios
 
@@ -29,9 +30,12 @@ Discovery: `docs/research/2026-12-12-discovery.md`. Resultados: `docs/research/p
 | --- | --- |
 | 2026-12-12 | Passar de Discovery para Technical Research com três PoCs descartáveis. |
 | 2026-12-12 | O repositório `igorkuchenbecker/vhub` é a fonte de verdade do projeto. |
+| 2026-12-12 | Passar para Product & Architecture Design (só documentos). |
+| 2026-12-12 | A música entra na sala por rodízio de DJs ([ADR 0004](docs/adr/0004-rodizio-de-djs.md)). |
+| 2026-12-12 | Código sob AGPL-3.0-only ([ADR 0005](docs/adr/0005-licenca-agpl.md)). |
 
-Pendências abertas: licença do software (MIT atual ou AGPLv3), fila colaborativa ou rodízio de DJs,
-linguagem do servidor do produto.
+Pendências abertas: linguagem do servidor do produto; formato das salas de live
+([ADR 0006](docs/adr/0006-salas-de-live.md), pedido do Igor, ainda PROPOSTA).
 
 ## Como trabalhar aqui
 
