@@ -103,6 +103,25 @@ describe("rodízio de DJs", () => {
     expect(room.playlist(a)[0]).toMatchObject({ title: "Cliques", duration: 60_000 });
   });
 
+  it("vídeo sem duração entra com duração provisória e só o DJ informa a real, uma vez", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "set-playlist", tracks: [{ provider: "youtube", source: "dQw4w9WgXcQ" }] });
+    expect(room.playlist(a)[0]).toMatchObject({ durationKnown: false, duration: 600_000, title: "YouTube dQw4w9WgXcQ" });
+    act(a, { type: "join-djs" });
+    const trackId = room.state().playback!.track.id;
+    expect(rejected(act(b, { type: "report-meta", trackId, duration: 1_000 }).out)).toBe("forbidden");
+    expect(rejected(act(a, { type: "report-meta", trackId: "outra", duration: 200_000 }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "report-meta", trackId, duration: 3 * 3600_000 }).out)).toBe("invalid");
+    act(a, { type: "report-meta", trackId, duration: 212_345.6, title: "  Clipe   oficial " });
+    expect(room.state().playback!.track).toMatchObject({ duration: 212_346, durationKnown: true, title: "Clipe oficial" });
+    expect(room.playlist(a)[0]).toMatchObject({ duration: 212_346, durationKnown: true });
+    expect(rejected(act(a, { type: "report-meta", trackId, duration: 100_000 }).out)).toBe("invalid");
+    room.tick(212_346);
+    expect(room.state().playback!.startedAt).toBe(212_346); // a faixa acabou na duração real e a lista girou
+  });
+
   it("dois pulos simultâneos pulam uma faixa só", () => {
     const { room, join, act } = setup();
     const owner = join("Dona", true);

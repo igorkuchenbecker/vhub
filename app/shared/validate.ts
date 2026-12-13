@@ -15,6 +15,8 @@ export const MAX_CHAT = 500;
 export const MAX_PLAYLIST = 50;
 /** Faixas acima de 2 h não entram (evita uma faixa "eterna" travar o rodízio). */
 export const MAX_TRACK_MS = 2 * 3600_000;
+/** Duração usada para um vídeo até o player do DJ informar a real. */
+export const PROVISIONAL_TRACK_MS = 10 * 60_000;
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 /** Logins da Twitch: letras, números e "_", até 25 caracteres. */
@@ -37,7 +39,15 @@ export function cleanProfile(p: unknown): Profile {
  * Valida um item de lista. Faixas locais só podem vir do catálogo do servidor
  * (`localCatalog`), para ninguém apontar a sala para um arquivo arbitrário.
  */
-export function cleanTrackInput(t: unknown, localCatalog: ReadonlyMap<string, { title: string; duration: number }>): TrackInput | null {
+export interface CleanTrack {
+  title: string;
+  duration: number;
+  provider: TrackInput["provider"];
+  source: string;
+  durationKnown: boolean;
+}
+
+export function cleanTrackInput(t: unknown, localCatalog: ReadonlyMap<string, { title: string; duration: number }>): CleanTrack | null {
   if (typeof t !== "object" || t === null) return null;
   const o = t as Record<string, unknown>;
   if (typeof o.source !== "string") return null;
@@ -46,15 +56,28 @@ export function cleanTrackInput(t: unknown, localCatalog: ReadonlyMap<string, { 
     const item = localCatalog.get(o.source);
     if (!item) return null;
     // Título e duração das faixas locais vêm do catálogo, não do cliente.
-    return { provider: "local", source: o.source, title: item.title, duration: item.duration };
+    return { provider: "local", source: o.source, title: item.title, duration: item.duration, durationKnown: true };
   }
   if (o.provider === "youtube") {
     if (!YOUTUBE_ID.test(o.source)) return null;
-    if (typeof o.duration !== "number" || !Number.isFinite(o.duration) || o.duration <= 0 || o.duration > MAX_TRACK_MS) return null;
     const title = typeof o.title === "string" ? o.title.trim().slice(0, MAX_TITLE) : "";
-    return { provider: "youtube", source: o.source, title: title || o.source, duration: Math.round(o.duration) };
+    if (o.duration === undefined || o.duration === null) {
+      return { provider: "youtube", source: o.source, title: title || `YouTube ${o.source}`, duration: PROVISIONAL_TRACK_MS, durationKnown: false };
+    }
+    if (!validDuration(o.duration)) return null;
+    return { provider: "youtube", source: o.source, title: title || `YouTube ${o.source}`, duration: Math.round(o.duration), durationKnown: true };
   }
   return null;
+}
+
+export function validDuration(d: unknown): d is number {
+  return typeof d === "number" && Number.isFinite(d) && d >= 1000 && d <= MAX_TRACK_MS;
+}
+
+export function cleanTitle(t: unknown): string | null {
+  if (typeof t !== "string") return null;
+  const s = t.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+  return s || null;
 }
 
 export function validLiveChannel(provider: unknown, channel: unknown): { provider: LiveProvider; channel: string } | null {

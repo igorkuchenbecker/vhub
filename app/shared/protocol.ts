@@ -25,11 +25,13 @@ export interface Track {
   /** Id do item na lista do DJ (gerado pelo servidor). */
   id: string;
   title: string;
-  /** Duração em ms. */
+  /** Duração em ms. Para vídeos ainda não tocados é provisória (ver `durationKnown`). */
   duration: number;
   provider: MusicProvider;
   /** Id da faixa no catálogo local, ou id do vídeo do YouTube. */
   source: string;
+  /** false: duração e título provisórios, até o player do DJ informar os reais (report-meta). */
+  durationKnown: boolean;
 }
 
 export interface Playback {
@@ -84,8 +86,9 @@ export interface Profile {
 
 /** Itens que o cliente pede para pôr na própria lista (o servidor gera os ids). */
 export interface TrackInput {
-  title: string;
-  duration: number;
+  title?: string;
+  /** Opcional para vídeos: sem ela, o servidor usa uma provisória até o DJ tocar. */
+  duration?: number;
   provider: MusicProvider;
   source: string;
 }
@@ -96,6 +99,8 @@ export type Action =
   | { type: "set-playlist"; tracks: TrackInput[] }
   /** Exige baseVersion: dois "pular" simultâneos pulam uma faixa só. */
   | { type: "skip" }
+  /** Só o DJ da vez: duração e título reais do vídeo, lidos do player oficial. */
+  | { type: "report-meta"; trackId: string; duration: number; title?: string }
   | { type: "vote"; vote: Vote }
   | { type: "react"; emoji: string }
   | { type: "chat"; text: string }

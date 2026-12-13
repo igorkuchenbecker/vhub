@@ -2,6 +2,7 @@
 import { ACCESSORIES, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
 import { cleanProfile } from "../shared/validate.ts";
 import { fatal, miniSvg, SPECIES_PT } from "./ui.ts";
+import { startMusicPlayer } from "./player.ts";
 import { openRoom } from "./room-view.ts";
 import { store } from "./store.ts";
 
@@ -109,7 +110,8 @@ async function route(): Promise<void> {
   const saved = store.profile();
   const profile = store.resume(info.roomId) && saved ? cleanProfile(saved) : await gate(info.kind);
   show("app");
-  openRoom(info.roomId, code, info.kind, profile);
+  const conn = openRoom(info.roomId, code, info.kind, profile);
+  if (info.kind === "music") startMusicPlayer(conn);
 }
 
 addEventListener("popstate", () => location.reload());
