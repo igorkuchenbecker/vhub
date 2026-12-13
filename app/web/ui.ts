@@ -21,6 +21,7 @@ export const REJECT_PT: Record<RejectReason, string> = {
   "rate-limited": "Calma! Muitas ações seguidas; espere um pouco.",
   muted: "Você foi silenciado nesta sala.",
   "wrong-room-kind": "Isso não existe neste tipo de sala.",
+  unavailable: "Isso está desligado neste servidor.",
 };
 
 export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64): SVGSVGElement {

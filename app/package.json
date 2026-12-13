@@ -13,6 +13,7 @@
     "web": "vite",
     "dev": "node scripts/dev.ts",
     "build": "npm run gen:audio && vite build",
+    "public": "npm run build && node server/main.ts --public",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

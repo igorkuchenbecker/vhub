@@ -36,6 +36,28 @@ Medição de sincronia (três navegadores headless tocando a faixa local):
 PLAYWRIGHT_MODULE=/caminho/do/playwright/index.mjs node measure/sync.mjs http://localhost:5173 40
 ```
 
+## Abrir para outras pessoas (túnel da Cloudflare)
+
+Para testar com amigos, o servidor roda no seu PC e a Cloudflare cria um link público temporário
+(túnel rápido, sem conta). O link só funciona enquanto o PC e os dois terminais estiverem abertos.
+
+1. Instale o `cloudflared` uma vez (Windows): `winget install --id Cloudflare.cloudflared`
+   (feche e abra o PowerShell depois).
+2. Terminal 1, na pasta `app`: `npm.cmd run public`. Isso gera o site pronto (`dist/`) e serve tudo
+   em `http://localhost:8787`. Pare o `npm.cmd run dev` antes, se estiver rodando.
+3. Terminal 2: `cloudflared tunnel --url http://localhost:8787`. Procure a linha com
+   `https://algo-aleatorio.trycloudflare.com`: esse é o endereço para mandar.
+4. Abra esse endereço, crie a sala e use "Copiar link".
+
+No modo público:
+- a Twitch fica desligada até a leitura do Twitch Developer Agreement (pendência). YouTube e as
+  faixas de teste funcionam;
+- o WebSocket só aceita páginas do próprio endereço, e o limite de criar salas conta o IP real
+  de cada pessoa (cabeçalho `CF-Connecting-IP` do túnel);
+- RISCO: quem tiver o link entra. A moderação é a do protótipo (expulsar, silenciar, link novo).
+- FATO VERIFICADO (docs da Cloudflare, 13/12/2026): o túnel rápido é para testes, sem garantia de
+  ficar no ar, com até 200 requisições simultâneas, e o endereço muda a cada vez.
+
 ## Reprodução
 
 - Cada pessoa toca no próprio navegador; o servidor só diz o que toca e quando começou.
