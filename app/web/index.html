@@ -66,6 +66,8 @@
         <span id="now-title">Nada tocando</span>
       </div>
       <span id="conn" class="conn" role="status"></span>
+      <button id="sound" class="sound" hidden>🔈 Ativar som</button>
+      <label class="volume music-only">Volume <input id="volume" type="range" min="0" max="100" step="5"></label>
       <button id="share" class="ghost">Copiar link</button>
       <span class="count" title="Pessoas na sala"><span aria-hidden="true">👥</span> <span id="count">0</span></span>
     </header>
@@ -106,6 +108,7 @@
         </svg>
       </div>
 
+      <p id="player-note" class="player-note" role="status"></p>
       <div class="booth-controls">
         <button id="meh" class="vote meh" aria-pressed="false">Meh <span id="meh-n">0</span></button>
         <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
@@ -127,6 +130,11 @@
             <select id="catalog" aria-label="Faixa do catálogo"></select>
             <button id="add-track">Adicionar à lista</button>
           </div>
+          <form id="yt-form" class="row">
+            <input id="yt-input" placeholder="Link ou id de vídeo do YouTube" aria-label="Link do YouTube" autocomplete="off">
+            <button type="submit">Adicionar vídeo</button>
+          </form>
+          <p class="muted small">Vídeos tocam no player oficial do YouTube, no telão. A duração aparece quando o vídeo tocar pela primeira vez.</p>
         </details>
         <details id="people-panel" class="panel">
           <summary>Pessoas · <span id="people-n">0</span></summary>

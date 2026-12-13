@@ -17,7 +17,7 @@ import {
   type Track,
 } from "../shared/protocol.ts";
 import { clampDestination, positionAt } from "../shared/space.ts";
-import { cleanChat, cleanProfile, cleanTrackInput, MAX_PLAYLIST, validLiveChannel } from "../shared/validate.ts";
+import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, validDuration, validLiveChannel } from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
@@ -288,6 +288,18 @@ export class Room {
         this.finishCurrent(true);
         this.startNext(now);
         return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "report-meta": {
+        if (!music) return reject("wrong-room-kind");
+        const pb = this.playback;
+        if (!pb || pb.djId !== memberId) return reject("forbidden");
+        if (pb.track.id !== action.trackId || pb.track.durationKnown || !validDuration(action.duration)) return reject("invalid");
+        const title = cleanTitle(action.title);
+        const fix = (t: Track): Track => ({ ...t, duration: Math.round(action.duration), durationKnown: true, ...(title ? { title } : {}) });
+        this.playback = { ...pb, track: fix(pb.track) };
+        seat.playlist = seat.playlist.map((t) => (t.id === pb.track.id ? fix(t) : t));
+        this.version++;
+        return { out: [this.roomOut(), { to: memberId, msg: { type: "playlist", tracks: [...seat.playlist] } }], disconnect: [] };
       }
       case "vote": {
         if (!music) return reject("wrong-room-kind");

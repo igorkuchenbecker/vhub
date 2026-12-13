@@ -26,7 +26,25 @@ PLAYWRIGHT_MODULE=/caminho/do/playwright/index.mjs node measure/smoke.mjs
 ```
 
 Ele cria uma sala, entra com três pessoas, monta a lista, entra na cabine, vota, reage, conversa,
-anda, silencia alguém e recarrega a página para conferir que a pessoa volta com o mesmo lugar.
+anda, silencia alguém, põe um vídeo do YouTube na lista e recarrega a página para conferir que a
+pessoa volta com o mesmo lugar.
+
+Medição de sincronia (três navegadores headless tocando a faixa local):
+
+```sh
+PLAYWRIGHT_MODULE=/caminho/do/playwright/index.mjs node measure/sync.mjs http://localhost:5173 40
+```
+
+## Reprodução
+
+- Cada pessoa toca no próprio navegador; o servidor só diz o que toca e quando começou.
+- Faixas locais tocam num `<audio>` com correção por velocidade (até ±5%) e salto acima de 200 ms.
+- Vídeos tocam no player oficial do YouTube, no telão, visível e sem nada por cima. Sem controle de
+  velocidade: só salta quando o desvio passa de 200 ms. Nada toca em segundo plano.
+- A duração e o título reais de um vídeo vêm do player do DJ na primeira vez que ele toca; até lá a
+  duração é provisória (10 min). Se o vídeo não abrir para alguém, só essa pessoa fica "não consegue
+  tocar" e a sala segue.
+- Se o navegador bloquear o som automático, aparece o botão "Ativar som" na barra do topo.
 
 ## Estrutura
 
@@ -36,6 +54,7 @@ anda, silencia alguém e recarrega a página para conferir que a pessoa volta co
 | `server/` | Servidor HTTP + WebSocket, registro de salas em memória, regras da sala (`room.ts`). |
 | `web/` | Cliente: início, escolha de personagem, cena SVG, cabine, painéis e chat. |
 | `measure/` | Scripts de navegador para fumaça e medição (Playwright à parte). |
+| `scripts/` | `gen-audio.ts` gera as faixas de teste do catálogo local (feitas pelo vhub). |
 | `test/` | Testes com vitest; `server.test.ts` sobe o servidor de verdade. |
 
 ## Regras da sala (resumo)
@@ -54,5 +73,6 @@ anda, silencia alguém e recarrega a página para conferir que a pessoa volta co
 ## Ainda não verificado
 
 - Navegador testado só no Chromium headless da nuvem; falta Firefox, Safari e celular.
-- Ainda sem som: a reprodução sincronizada chega no PR 3.
+- YouTube não abre na nuvem onde o protótipo foi testado: o caminho de falha foi verificado (aviso e
+  "não consegue tocar"), mas tocar um vídeo de verdade e a meta de 250 ms ficam para a rodada local.
 - A duração de vídeos do YouTube vem do cliente (com teto de 2 h); o servidor não consulta o YouTube.

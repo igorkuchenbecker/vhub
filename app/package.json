@@ -8,10 +8,11 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "gen:audio": "node scripts/gen-audio.ts",
     "server": "node server/main.ts",
     "web": "vite",
-    "dev": "npm run server & npm run web",
-    "build": "vite build",
+    "dev": "npm run gen:audio && (npm run server & npm run web)",
+    "build": "npm run gen:audio && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

@@ -75,11 +75,17 @@ await bia.fill("#chat-input", "posso falar?");
 await bia.press("#chat-input", "Enter");
 await bia.waitForFunction(() => [...document.querySelectorAll(".chat-log .system")].some((l) => l.textContent.includes("silenciado")));
 
+// Vídeo do YouTube entra na lista com duração provisória
+await ana.fill("#yt-input", "https://youtu.be/dQw4w9WgXcQ");
+await ana.press("#yt-input", "Enter");
+await ana.waitForFunction(() => window.__vhub.playlist.some((t) => t.provider === "youtube" && !t.durationKnown));
+const ytListed = await ana.evaluate(() => document.getElementById("my-list").textContent.includes("duração ao tocar"));
+
 // Queda e volta: Ana recarrega a página e volta como a mesma pessoa, ainda DJ
 const anaId = await ana.evaluate(() => window.__vhub.memberId);
 await ana.reload();
 await ana.waitForFunction(() => window.__vhub?.connected);
 const anaBack = await ana.evaluate(() => ({ id: window.__vhub.memberId, dj: window.__vhub.room.playback?.djId }));
 
-console.log(JSON.stringify({ checks, sameIdentityAfterReload: anaBack.id === anaId, stillDj: anaBack.dj === anaId, errors }, null, 2));
+console.log(JSON.stringify({ checks, ytListed, sameIdentityAfterReload: anaBack.id === anaId, stillDj: anaBack.dj === anaId, errors }, null, 2));
 await browser.close();
