@@ -22,6 +22,28 @@ export function startMusicPlayer(conn: RoomConnection): void {
   let loadedKey: string | null = null;
   let failedKey: string | null = null;
   let blocked = false;
+  /** Pause só desta pessoa: a sala continua; ao voltar, retoma no ponto da sala. */
+  let selfPaused = false;
+  /** Pausas feitas pelo próprio vhub (não contam como pause da pessoa). */
+  let ourPauseUntil = 0;
+  const pauseBtn = $<HTMLButtonElement>("self-pause");
+
+  function setSelfPaused(p: boolean): void {
+    selfPaused = p;
+    pauseBtn.setAttribute("aria-pressed", String(p));
+    pauseBtn.textContent = p ? "▶ Voltar para a sala" : "⏸ Pausar só para mim";
+    pauseBtn.classList.toggle("sound", p);
+    if (p) {
+      ourPauseUntil = Date.now() + 500;
+      if (!audio.paused) audio.pause();
+      if (yt && ytReady && yt.getPlayerState() === 1) yt.pauseVideo();
+      note("Pausado só para você. A sala continua tocando.");
+    } else {
+      note("");
+      tick();
+    }
+  }
+  pauseBtn.onclick = () => setSelfPaused(!selfPaused);
   let volume = Number(localStorage.getItem("vhub.volume") ?? 80);
 
   const soundBtn = $<HTMLButtonElement>("sound");
@@ -91,6 +113,11 @@ export function startMusicPlayer(conn: RoomConnection): void {
             status("cant-play");
           },
           onAutoplayBlocked: () => setBlocked(true),
+          onStateChange: (e: { data: number }) => {
+            // Clique no vídeo para pausar = pause só desta pessoa (antes, a sincronia desfazia).
+            if (e.data === 2 && Date.now() > ourPauseUntil && conn.room?.playback?.track.provider === "youtube" && !selfPaused) setSelfPaused(true);
+            if (e.data === 1 && selfPaused) setSelfPaused(false);
+          },
         },
       });
       return yt;
@@ -110,12 +137,14 @@ export function startMusicPlayer(conn: RoomConnection): void {
   }
 
   function stopAll(): void {
+    ourPauseUntil = Date.now() + 500;
     if (!audio.paused) audio.pause();
     if (yt && ytReady && yt.getPlayerState() === 1) yt.pauseVideo();
   }
 
   function tick(): void {
     const pb = conn.room?.playback ?? null;
+    pauseBtn.hidden = !pb;
     if (!pb) {
       stopAll();
       showScreen("idle");
@@ -128,12 +157,17 @@ export function startMusicPlayer(conn: RoomConnection): void {
     if (key !== loadedKey) {
       loadedKey = key;
       failedKey = null;
+      if (selfPaused) setSelfPaused(false); // faixa nova: volta a tocar com a sala
       note("");
       status("listening");
     }
     if (failedKey === key) return;
+    if (selfPaused) return;
     if (pb.track.provider === "local") {
-      if (yt && ytReady && yt.getPlayerState() === 1) yt.pauseVideo();
+      if (yt && ytReady && yt.getPlayerState() === 1) {
+        ourPauseUntil = Date.now() + 500;
+        yt.pauseVideo();
+      }
       showScreen("idle");
       tickLocal(pb, expected);
     } else {

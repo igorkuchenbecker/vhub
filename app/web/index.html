@@ -67,6 +67,7 @@
       </div>
       <span id="conn" class="conn" role="status"></span>
       <button id="sound" class="sound" hidden>🔈 Ativar som</button>
+      <button id="self-pause" class="ghost music-only" aria-pressed="false" hidden>⏸ Pausar só para mim</button>
       <label class="volume music-only">Volume <input id="volume" type="range" min="0" max="100" step="5"></label>
       <button id="share" class="ghost">Copiar link</button>
       <span class="count" title="Pessoas na sala"><span aria-hidden="true">👥</span> <span id="count">0</span></span>
@@ -77,6 +78,11 @@
         <!-- Telão: o player oficial entra aqui (PRs 3 e 4), sempre visível e sem nada por cima. -->
         <div id="screen" class="screen" aria-label="Telão">
           <div id="screen-idle" class="screen-idle"></div>
+          <!-- Só aparece quando o telão está vazio (nunca por cima de um player). -->
+          <div id="screen-cta" class="screen-cta" hidden>
+            <p id="screen-cta-text">Nada tocando.</p>
+            <button id="screen-cta-btn" class="primary"></button>
+          </div>
         </div>
         <svg id="scene" viewBox="0 0 960 440" role="application" tabindex="0"
              aria-label="Pista. Clique para andar ou use as setas do teclado.">
@@ -115,9 +121,24 @@
         <button id="woot" class="vote woot" aria-pressed="false">Curti! <span id="woot-n">0</span></button>
       </div>
 
-      <div class="panels">
-        <details id="dj-panel" class="panel music-only" open>
-          <summary>Cabine · <span id="djq-n">0</span> na fila de DJs</summary>
+    </main>
+
+    <aside class="side">
+      <div class="tabs" role="tablist" aria-label="Painéis">
+        <button id="tab-chat" role="tab" aria-selected="true" aria-controls="chat-panel">Chat</button>
+        <button id="tab-dj" class="music-only" role="tab" aria-selected="false" aria-controls="dj-panel">Cabine</button>
+        <button id="tab-live" class="live-only" role="tab" aria-selected="false" aria-controls="live-panel">Telão</button>
+        <button id="tab-people" role="tab" aria-selected="false" aria-controls="people-panel">Pessoas</button>
+      </div>
+      <section id="chat-panel" class="chat tab-panel" role="tabpanel" aria-labelledby="tab-chat">
+        <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
+          <button type="submit" aria-label="Enviar">➤</button>
+        </form>
+      </section>
+        <section id="dj-panel" class="tab-panel music-only" role="tabpanel" aria-labelledby="tab-dj" hidden>
+          <h2>Fila de DJs · <span id="djq-n">0</span></h2>
           <ol id="djq" class="plain-ol"></ol>
           <div class="row">
             <button id="dj-join">Entrar na fila de DJs</button>
@@ -135,9 +156,9 @@
             <button type="submit">Adicionar vídeo</button>
           </form>
           <p class="muted small">Vídeos tocam no player oficial do YouTube, no telão. A duração aparece quando o vídeo tocar pela primeira vez.</p>
-        </details>
-        <details id="live-panel" class="panel live-only" open>
-          <summary>Telão</summary>
+        </section>
+        <section id="live-panel" class="tab-panel live-only" role="tabpanel" aria-labelledby="tab-live" hidden>
+          <h2>Telão</h2>
           <div id="live-tools" hidden>
             <form id="live-form" class="row">
               <select id="live-provider" aria-label="Plataforma">
@@ -150,24 +171,16 @@
             <button id="live-clear" hidden>Tirar do telão</button>
           </div>
           <p class="muted small">Só a moderação troca a live. Kick ainda não está disponível.</p>
-        </details>
-        <details id="people-panel" class="panel">
-          <summary>Pessoas · <span id="people-n">0</span></summary>
+        </section>
+        <section id="people-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-people" hidden>
+          <h2>Pessoas · <span id="people-n">0</span></h2>
           <ul id="people" class="plain"></ul>
           <div id="owner-tools" class="row" hidden>
             <button id="new-link">Gerar link novo</button>
             <span class="muted small">O link antigo para de funcionar; quem já está na sala continua.</span>
           </div>
-        </details>
-      </div>
-    </main>
-
-    <aside class="chat" aria-label="Chat">
-      <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
-      <form id="chat-form" class="chat-form">
-        <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
-        <button type="submit" aria-label="Enviar">➤</button>
-      </form>
+        </section>
+      
     </aside>
 
     <section class="sr-only" aria-live="polite">
