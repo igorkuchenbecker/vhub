@@ -317,14 +317,15 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
 
   function showReaction(memberId: string, emoji: string): void {
-    const a = avatars.get(memberId);
-    if (!a) return;
+    const inBooth = conn.room?.playback?.djId === memberId;
+    const target = inBooth ? $<SVGGElement>("dj-slot").firstElementChild : avatars.get(memberId)?.node;
+    if (!target) return;
     const t = document.createElementNS(NS, "text");
     t.setAttribute("class", "reaction");
     t.setAttribute("text-anchor", "middle");
     t.setAttribute("y", "-70");
     t.textContent = emoji;
-    a.node.append(t);
+    target.append(t);
     setTimeout(() => t.remove(), 2500);
   }
 
@@ -372,9 +373,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const serverNow = conn.serverNow();
     let reorder = false;
     const v = conn.room?.votes ?? { woot: [], meh: [] };
+    const djId = conn.room?.playback?.djId ?? null;
     for (const a of avatars.values()) {
       const m = conn.members.get(a.id);
       if (!m) continue;
+      // Quem está tocando aparece só na cabine; volta para a pista quando a faixa acaba.
+      const display = a.id === djId ? "none" : "";
+      if (a.node.style.display !== display) a.node.style.display = display;
       const p = reducedMotion ? { x: m.x, y: m.y } : positionAt({ x: m.fromX, y: m.fromY }, m, m.t0, serverNow);
       const scale = 1.1 + 0.5 * (p.y / DEFAULT_BOUNDS.height); // perspectiva simples
       a.node.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${scale.toFixed(3)})`);
