@@ -97,8 +97,9 @@
               <stop offset="1" stop-color="#ff6b6b" stop-opacity="0"/>
             </radialGradient>
           </defs>
-          <rect width="960" height="440" fill="url(#checker)"/>
-          <rect width="960" height="440" fill="url(#spot)"/>
+          <!-- O piso passa das bordas da pista para preencher telas mais largas que 960×440. -->
+          <rect x="-1500" y="0" width="3960" height="440" fill="url(#checker)"/>
+          <rect x="-1500" y="0" width="3960" height="440" fill="url(#spot)"/>
           <g id="booth">
             <g id="dj-slot"></g>
             <rect x="380" y="34" width="200" height="54" rx="8" fill="#242a5c" stroke="#16122b" stroke-width="4"/>

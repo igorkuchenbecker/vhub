@@ -376,7 +376,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const m = conn.members.get(a.id);
       if (!m) continue;
       const p = reducedMotion ? { x: m.x, y: m.y } : positionAt({ x: m.fromX, y: m.fromY }, m, m.t0, serverNow);
-      const scale = 0.8 + 0.45 * (p.y / DEFAULT_BOUNDS.height); // perspectiva simples
+      const scale = 1.1 + 0.5 * (p.y / DEFAULT_BOUNDS.height); // perspectiva simples
       a.node.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${scale.toFixed(3)})`);
       if (Math.round(p.y) !== Math.round(a.y)) reorder = true;
       a.y = p.y;
@@ -407,7 +407,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const scene = $<SVGSVGElement>("scene");
   scene.addEventListener("click", (ev) => {
-    const pt = scene.createSVGPoint();
+    const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
     pt.x = ev.clientX;
     pt.y = ev.clientY;
     const p = pt.matrixTransform(scene.getScreenCTM()!.inverse());
