@@ -1,8 +1,9 @@
 // A sala na tela: cena com personagens, cabine, votos, reações, painéis e chat.
 import { REACTIONS, type Member, type Profile, type RoomKind, type ServerMessage, type Status } from "../shared/protocol.ts";
-import { clampDestination, DEFAULT_BOUNDS, positionAt } from "../shared/space.ts";
+import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../shared/space.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
+import { buildScene, createSofa } from "./scene-art.ts";
 import { parseVideoId } from "./youtube.ts";
 import { button, fatal, formatDuration, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
@@ -16,8 +17,13 @@ type Tab = (typeof TABS)[number];
 interface Avatar {
   id: string;
   node: SVGGElement;
+  /** Grupo espelhado quando o personagem anda para a esquerda. */
+  flip: SVGGElement;
   key: string;
+  /** Posição desenhada (já afastada dos vizinhos e suavizada). */
+  x: number;
   y: number;
+  facing: 1 | -1;
 }
 
 /** Hooks para os PRs seguintes (player de música e de live) reagirem à sala. */
@@ -32,6 +38,7 @@ export function addRoomHooks(h: RoomHooks): void {
 export function openRoom(roomId: string, code: string, kind: RoomKind, profile: Profile): RoomConnection {
   const avatars = new Map<string, Avatar>();
   let djShown: string | null | undefined;
+  let needSort = true;
   let catalog: { id: string; title: string; duration: number }[] = [];
 
   const conn = new RoomConnection(roomId, code, profile, {
@@ -41,6 +48,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     },
     onFatal: fatal,
   });
+
+  const sceneSvg = $<SVGSVGElement>("scene");
+  buildScene(sceneSvg);
+  const sofa = createSofa();
+  $<SVGGElement>("crowd").append(sofa);
 
   document.title = kind === "live" ? "vhub · sala de live" : "vhub · sala de música";
   $("app").classList.toggle("live", kind === "live");
@@ -76,6 +88,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     if (r?.playback) title = `${r.playback.track.title} · DJ ${name(r.playback.djId)}`;
     if (r?.live) title = `${r.live.provider === "twitch" ? "Twitch" : "YouTube"}: ${r.live.channel}`;
     $("now-title").textContent = title;
+    $("app").classList.toggle("playing", Boolean(r?.playback));
     $("screen-idle").classList.toggle("paused", !r?.playback && !r?.live);
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
@@ -116,16 +129,29 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       if (!a || a.key !== key) {
         a?.node.remove();
         const node = document.createElementNS(NS, "g") as SVGGElement;
-        node.append(createCharacter(m.species, m.color, m.accessory));
+        const flip = document.createElementNS(NS, "g") as SVGGElement;
+        flip.append(createCharacter(m.species, m.color, m.accessory));
+        node.append(flip);
+        // Nome numa plaquinha; largura aproximada pelo número de letras (evita medir o texto a cada quadro).
+        const w = Math.max(28, [...m.name].length * 7 + 14);
+        const pill = document.createElementNS(NS, "rect");
+        pill.setAttribute("class", "name-pill");
+        pill.setAttribute("x", String(-w / 2));
+        pill.setAttribute("y", "8");
+        pill.setAttribute("width", String(w));
+        pill.setAttribute("height", "16");
+        pill.setAttribute("rx", "8");
+        node.append(pill);
         const label = document.createElementNS(NS, "text");
         label.setAttribute("class", "name-label");
         label.setAttribute("y", "20");
         label.setAttribute("text-anchor", "middle");
         label.textContent = m.name; // sempre texto, nunca HTML
         node.append(label);
-        a = { id: m.id, node, key, y: m.y };
+        a = { id: m.id, node, flip, key, x: m.x, y: m.y, facing: 1 };
         avatars.set(m.id, a);
         crowd.append(node);
+        needSort = true;
       }
     }
     for (const [id, a] of avatars) {
@@ -146,7 +172,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $<SVGTextElement>("dj-name").textContent = dj ? `DJ ${dj.name}` : "";
     if (dj) {
       const c = createCharacter(dj.species, dj.color, dj.accessory);
-      c.setAttribute("transform", "translate(480 74) scale(1.1)"); // atrás do deck: aparecem cabeça e fones
+      c.setAttribute("transform", "translate(480 98) scale(1.25)"); // atrás da mesa: aparecem cabeça, fones e tronco
       c.classList.add("dancing");
       slot.append(c);
     }
@@ -371,27 +397,60 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   // ---------- laço de desenho ----------
   function frame(): void {
     const serverNow = conn.serverNow();
-    let reorder = false;
     const v = conn.room?.votes ?? { woot: [], meh: [] };
     const djId = conn.room?.playback?.djId ?? null;
+    // 1) onde cada um está pela regra do servidor; 2) afasta quem se sobrepõe; 3) suaviza.
+    const raw: { id: string; x: number; y: number }[] = [];
+    const moving = new Map<string, number>();
     for (const a of avatars.values()) {
       const m = conn.members.get(a.id);
       if (!m) continue;
       // Quem está tocando aparece só na cabine; volta para a pista quando a faixa acaba.
       const display = a.id === djId ? "none" : "";
       if (a.node.style.display !== display) a.node.style.display = display;
+      if (display) continue;
       const p = reducedMotion ? { x: m.x, y: m.y } : positionAt({ x: m.fromX, y: m.fromY }, m, m.t0, serverNow);
-      const scale = 1.1 + 0.5 * (p.y / DEFAULT_BOUNDS.height); // perspectiva simples
-      a.node.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${scale.toFixed(3)})`);
-      if (Math.round(p.y) !== Math.round(a.y)) reorder = true;
-      a.y = p.y;
-      const cls = [a.id === conn.memberId ? "me" : "", m.status === "away" ? "away" : "", v.woot.includes(a.id) ? "dancing" : "", v.meh.includes(a.id) ? "meh" : ""].join(" ").trim();
+      raw.push({ id: a.id, ...p });
+      if (Math.hypot(m.x - p.x, m.y - p.y) > 0.5) moving.set(a.id, m.x - m.fromX);
+    }
+    const spread = separate(raw);
+    let reorder = false;
+    for (const r of raw) {
+      const a = avatars.get(r.id)!;
+      const m = conn.members.get(r.id)!;
+      const t = spread.get(r.id)!;
+      const k = reducedMotion ? 1 : 0.25;
+      const prevY = a.y;
+      a.x += (t.x - a.x) * k;
+      a.y += (t.y - a.y) * k;
+      if (Math.abs(t.x - a.x) < 0.05) a.x = t.x;
+      if (Math.abs(t.y - a.y) < 0.05) a.y = t.y;
+      const scale = 1.25 + 0.55 * (a.y / DEFAULT_BOUNDS.height); // perspectiva simples
+      a.node.setAttribute("transform", `translate(${a.x.toFixed(2)} ${a.y.toFixed(2)}) scale(${scale.toFixed(3)})`);
+      if (Math.round(prevY) !== Math.round(a.y)) reorder = true;
+      const dx = moving.get(r.id);
+      if (dx !== undefined && Math.abs(dx) > 2) {
+        const facing = dx < 0 ? -1 : 1;
+        if (facing !== a.facing) {
+          a.facing = facing;
+          a.flip.setAttribute("transform", facing < 0 ? "scale(-1 1)" : "");
+        }
+      }
+      const cls = [
+        a.id === conn.memberId ? "me" : "",
+        m.status === "away" ? "away" : "",
+        dx !== undefined ? "walking" : v.woot.includes(a.id) ? "dancing" : "",
+        v.meh.includes(a.id) ? "meh" : "",
+      ].join(" ").trim();
       if (a.node.getAttribute("class") !== cls) a.node.setAttribute("class", cls);
     }
-    if (reorder) {
-      // Quem está mais embaixo na tela é desenhado por cima.
+    if (reorder || needSort) {
+      needSort = false;
+      // Quem está mais embaixo na tela é desenhado por cima; o sofá entra na mesma ordem.
       const crowd = $<SVGGElement>("crowd");
-      [...avatars.values()].sort((x, y) => x.y - y.y).forEach((a) => crowd.append(a.node));
+      const items: { y: number; node: SVGGElement }[] = [...avatars.values()].map((a) => ({ y: a.y, node: a.node }));
+      items.push({ y: Number(sofa.getAttribute("data-y")), node: sofa });
+      items.sort((x, y) => x.y - y.y).forEach((it) => crowd.append(it.node));
     }
     requestAnimationFrame(frame);
   }
@@ -399,7 +458,18 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   // ---------- controles ----------
   function moveTo(x: number, y: number): void {
     const d = clampDestination(x, y);
-    if (d) conn.act({ type: "move", x: d.x, y: d.y });
+    if (!d) return;
+    conn.act({ type: "move", x: d.x, y: d.y });
+    if (reducedMotion) return;
+    // Marca no chão mostrando para onde você vai.
+    const mark = document.createElementNS(NS, "ellipse");
+    mark.setAttribute("class", "move-mark");
+    mark.setAttribute("cx", String(d.x));
+    mark.setAttribute("cy", String(d.y));
+    mark.setAttribute("rx", "22");
+    mark.setAttribute("ry", "8");
+    $<SVGGElement>("marks").append(mark);
+    setTimeout(() => mark.remove(), 700);
   }
 
   function sendPlaylist(tracks: { title?: string; duration?: number; durationKnown?: boolean; provider: "local" | "youtube"; source: string }[]): void {
@@ -410,7 +480,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     });
   }
 
-  const scene = $<SVGSVGElement>("scene");
+  const scene = sceneSvg;
   scene.addEventListener("click", (ev) => {
     const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
     pt.x = ev.clientX;

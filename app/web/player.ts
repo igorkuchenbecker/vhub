@@ -6,6 +6,7 @@ import { expectedPosition } from "../shared/playback.ts";
 import type { Playback } from "../shared/protocol.ts";
 import { decideCorrection } from "../shared/sync.ts";
 import type { RoomConnection } from "./connection.ts";
+import { setIconLabel } from "./icons.ts";
 import { addRoomHooks } from "./room-view.ts";
 import { loadYouTube, type YTPlayer } from "./youtube.ts";
 
@@ -31,7 +32,7 @@ export function startMusicPlayer(conn: RoomConnection): void {
   function setSelfPaused(p: boolean): void {
     selfPaused = p;
     pauseBtn.setAttribute("aria-pressed", String(p));
-    pauseBtn.textContent = p ? "▶ Voltar para a sala" : "⏸ Pausar só para mim";
+    setIconLabel(pauseBtn, p ? "play" : "pause", p ? "Voltar para a sala" : "Pausar só para mim");
     pauseBtn.classList.toggle("sound", p);
     if (p) {
       ourPauseUntil = Date.now() + 500;

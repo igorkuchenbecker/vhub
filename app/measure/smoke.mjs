@@ -41,6 +41,7 @@ await bia.goto(link);
 await enter(bia, "Bia", "corvo");
 
 // Ana monta a lista e entra na cabine; Bia vota, reage e fala
+await ana.click("#tab-dj");
 await ana.selectOption("#catalog", "click-60");
 await ana.click("#add-track");
 await ana.waitForFunction(() => window.__vhub.playlist.length === 1);
@@ -68,14 +69,16 @@ await owner.screenshot({ path: `${outDir}/sala-dona.png` });
 await ana.screenshot({ path: `${outDir}/sala-ana.png` });
 
 // Moderação: dona silencia a Bia
-await owner.click("#people-panel summary");
+await owner.click("#tab-people");
 await owner.locator("#people li", { hasText: "Bia" }).getByRole("button", { name: "silenciar" }).click();
 await bia.waitForFunction(() => window.__vhub.me()?.muted === true);
+await bia.click("#tab-chat");
 await bia.fill("#chat-input", "posso falar?");
 await bia.press("#chat-input", "Enter");
 await bia.waitForFunction(() => [...document.querySelectorAll(".chat-log .system")].some((l) => l.textContent.includes("silenciado")));
 
 // Vídeo do YouTube entra na lista com duração provisória
+await ana.click("#tab-dj");
 await ana.fill("#yt-input", "https://youtu.be/dQw4w9WgXcQ");
 await ana.press("#yt-input", "Enter");
 await ana.waitForFunction(() => window.__vhub.playlist.some((t) => t.provider === "youtube" && !t.durationKnown));
@@ -97,6 +100,7 @@ const viewer = await page(await ctx(), "live-ana");
 await viewer.goto(liveOwner.url());
 await enter(viewer, "Ana", "gato");
 const viewerSeesTools = await viewer.evaluate(() => !document.getElementById("live-tools").hidden);
+await liveOwner.click("#tab-live");
 await liveOwner.selectOption("#live-provider", "twitch");
 await liveOwner.fill("#live-input", "https://www.twitch.tv/Canal_Teste");
 await liveOwner.press("#live-input", "Enter");

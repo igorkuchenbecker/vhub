@@ -29,7 +29,10 @@ function happyEyes(g: Element, y: number, dx = 7): void {
 
 function headphones(g: Element, cy: number, r: number): void {
   el("path", { d: `M ${-r} ${cy} a ${r} ${r} 0 0 1 ${2 * r} 0`, fill: "none", stroke: INK, "stroke-width": 4 }, g);
-  for (const sx of [-r, r]) el("rect", { x: sx - 5, y: cy - 6, width: 10, height: 14, rx: 4, fill: "#4ef0a0", ...stroke }, g);
+  for (const sx of [-r, r]) {
+    el("rect", { x: sx - 5, y: cy - 6, width: 10, height: 14, rx: 4, fill: "#4ef0a0", ...stroke }, g);
+    el("rect", { x: sx - 2.5, y: cy - 3, width: 3, height: 6, rx: 1.5, fill: "#d9fff0", opacity: 0.8 }, g);
+  }
 }
 
 function body(g: Element, color: string): void {
@@ -102,9 +105,13 @@ function accessory(g: Element, kind: Accessory, headY: number, color: string): v
 /** Monta um personagem. Os pés ficam em (0, 0). */
 export function createCharacter(species: Species, color: string, acc: Accessory): SVGGElement {
   const root = el("g", { class: "char" }) as SVGGElement;
-  el("ellipse", { cx: 0, cy: 2, rx: 18, ry: 5, fill: "rgba(0,0,0,.35)" }, root); // sombra
+  // Sombra com borda suave (duas elipses, sem filtro: barato com muita gente na sala).
+  el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 20, ry: 6, fill: "rgba(5,3,20,.28)" }, root);
+  el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 13, ry: 3.8, fill: "rgba(5,3,20,.4)" }, root);
   const bob = el("g", { class: "bob" }, root);
   const headY = (draw[species] ?? draw.kid)(bob, color);
+  // Brilho no alto da cabeça: dá volume ao desenho.
+  el("ellipse", { cx: -6, cy: headY - 8, rx: 5, ry: 2.6, fill: "#fff", opacity: 0.38, transform: `rotate(-20 -6 ${headY - 8})` }, bob);
   headphones(bob, headY - 2, species === "octopus" ? 20 : 16);
   accessory(bob, acc, headY, color);
   return root;

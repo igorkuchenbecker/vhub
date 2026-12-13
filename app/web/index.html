@@ -66,11 +66,11 @@
         <span id="now-title">Nada tocando</span>
       </div>
       <span id="conn" class="conn" role="status"></span>
-      <button id="sound" class="sound" hidden>🔈 Ativar som</button>
-      <button id="self-pause" class="ghost music-only" aria-pressed="false" hidden>⏸ Pausar só para mim</button>
+      <button id="sound" class="sound" data-icon="volume" hidden><span>Ativar som</span></button>
+      <button id="self-pause" class="ghost music-only" aria-pressed="false" data-icon="pause" hidden><span>Pausar só para mim</span></button>
       <label class="volume music-only">Volume <input id="volume" type="range" min="0" max="100" step="5"></label>
-      <button id="share" class="ghost">Copiar link</button>
-      <span class="count" title="Pessoas na sala"><span aria-hidden="true">👥</span> <span id="count">0</span></span>
+      <button id="share" class="ghost" data-icon="link"><span>Copiar link</span></button>
+      <span class="count" title="Pessoas na sala" data-icon="users"><span id="count">0</span><span class="sr-only"> pessoas na sala</span></span>
     </header>
 
     <main class="stage-wrap">
@@ -86,40 +86,15 @@
         </div>
         <svg id="scene" viewBox="0 0 960 440" role="application" tabindex="0"
              aria-label="Pista. Clique para andar ou use as setas do teclado.">
-          <defs>
-            <pattern id="checker" width="80" height="80" patternUnits="userSpaceOnUse">
-              <rect width="80" height="80" fill="#1d3b3a"/>
-              <rect width="40" height="40" fill="#2a8f6a"/>
-              <rect x="40" y="40" width="40" height="40" fill="#2a8f6a"/>
-            </pattern>
-            <radialGradient id="spot" cx="50%" cy="0%" r="80%">
-              <stop offset="0" stop-color="#ff6b6b" stop-opacity=".35"/>
-              <stop offset="1" stop-color="#ff6b6b" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <!-- O piso passa das bordas da pista para preencher telas mais largas que 960×440. -->
-          <rect x="-1500" y="0" width="3960" height="440" fill="url(#checker)"/>
-          <rect x="-1500" y="0" width="3960" height="440" fill="url(#spot)"/>
-          <g id="booth">
-            <g id="dj-slot"></g>
-            <rect x="380" y="34" width="200" height="54" rx="8" fill="#242a5c" stroke="#16122b" stroke-width="4"/>
-            <circle cx="430" cy="58" r="13" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
-            <circle cx="530" cy="58" r="13" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
-            <text id="dj-name" x="480" y="108" text-anchor="middle" class="dj-label"></text>
-          </g>
-          <g id="sofa">
-            <rect x="40" y="350" width="220" height="76" rx="18" fill="#7a3e7a" stroke="#16122b" stroke-width="4"/>
-            <rect x="52" y="378" width="196" height="38" rx="10" fill="#9a4f9a" stroke="#16122b" stroke-width="3"/>
-          </g>
-          <g id="crowd"></g>
+          <!-- Cenário montado por web/scene-art.ts -->
         </svg>
       </div>
 
       <p id="player-note" class="player-note" role="status"></p>
       <div class="booth-controls">
-        <button id="meh" class="vote meh" aria-pressed="false">Meh <span id="meh-n">0</span></button>
+        <button id="meh" class="vote meh" aria-pressed="false" data-icon="down"><span>Meh</span> <span id="meh-n" class="n">0</span></button>
         <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
-        <button id="woot" class="vote woot" aria-pressed="false">Curti! <span id="woot-n">0</span></button>
+        <button id="woot" class="vote woot" aria-pressed="false" data-icon="up"><span>Curti!</span> <span id="woot-n" class="n">0</span></button>
       </div>
 
     </main>
@@ -135,7 +110,7 @@
         <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
         <form id="chat-form" class="chat-form">
           <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
-          <button type="submit" aria-label="Enviar">➤</button>
+          <button type="submit" aria-label="Enviar" class="send" data-icon="send"></button>
         </form>
       </section>
         <section id="dj-panel" class="tab-panel music-only" role="tabpanel" aria-labelledby="tab-dj" hidden>
