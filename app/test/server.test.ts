@@ -163,3 +163,72 @@ describe("servidor", () => {
     expect(typeof pong.ts).toBe("number");
   });
 });
+
+describe("modo público (túnel)", () => {
+  it("serve o site pronto, cai na página do app nas rotas e não sai da pasta", async () => {
+    const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const base = await mkdtemp(join(tmpdir(), "vhub-"));
+    const dist = join(base, "dist");
+    await mkdir(join(dist, "assets"), { recursive: true });
+    await writeFile(join(dist, "index.html"), "<!doctype html><title>app</title>");
+    await writeFile(join(dist, "assets", "a.js"), "console.log(1)");
+    await writeFile(join(base, "segredo.txt"), "não pode sair");
+    const pub = await startServer({ port: 0, staticDir: dist, disableTwitch: true, behindTunnel: true });
+    try {
+      const home = await fetch(`${pub.url}/`);
+      expect(home.headers.get("content-type")).toContain("text/html");
+      expect(home.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await home.text()).toContain("<title>app</title>");
+      expect(await (await fetch(`${pub.url}/r/ABC123`)).text()).toContain("<title>app</title>");
+      const js = await fetch(`${pub.url}/assets/a.js`);
+      expect(js.headers.get("content-type")).toContain("text/javascript");
+      expect(js.headers.get("cache-control")).toContain("immutable");
+      for (const evil of ["/../segredo.txt", "/%2e%2e/segredo.txt", "/..%2fsegredo.txt", "/..%5csegredo.txt"]) {
+        expect(await (await fetch(`${pub.url}${evil}`)).text()).not.toContain("não pode sair");
+      }
+      expect(await (await fetch(`${pub.url}/api/config`)).json()).toEqual({ twitch: false });
+      expect((await fetch(`${pub.url}/api/nada`)).status).toBe(404);
+    } finally {
+      await pub.close();
+    }
+  });
+
+  it("recusa Twitch e WebSocket de outra origem; aceita a mesma origem", async () => {
+    const pub = await startServer({ port: 0, disableTwitch: true, behindTunnel: true });
+    try {
+      const res = await fetch(`${pub.url}/api/rooms`, { method: "POST", body: JSON.stringify({ kind: "live" }) });
+      const room = (await res.json()) as { code: string; ownerKey: string };
+      const wsUrl = `${pub.url.replace("http", "ws")}/ws?code=${room.code}`;
+      const host = new URL(pub.url).host;
+
+      const other = new WebSocket(wsUrl, { origin: "https://site-estranho.example" });
+      const code = await new Promise<number>((r) => other.on("close", (c) => r(c)));
+      expect(code).toBe(1008);
+
+      const ok = new WebSocket(wsUrl, { origin: `http://${host}` });
+      const inbox: ServerMessage[] = [];
+      ok.on("message", (d) => inbox.push(JSON.parse(d.toString()) as ServerMessage));
+      await new Promise((r) => ok.once("open", r));
+      ok.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, ownerKey: room.ownerKey, profile: { name: "Dona", color: "#123456", species: "crow", accessory: "none" } }));
+      const waitFor = async (pred: (m: ServerMessage) => boolean) => {
+        for (let i = 0; i < 100; i++) {
+          const m = inbox.find(pred);
+          if (m) return m;
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        throw new Error("sem resposta");
+      };
+      await waitFor((m) => m.type === "welcome");
+      ok.send(JSON.stringify({ type: "action", id: "t1", action: { type: "set-live", provider: "twitch", channel: "canal" } }));
+      expect(await waitFor((m) => m.type === "rejected")).toMatchObject({ actionId: "t1", reason: "unavailable" });
+      ok.send(JSON.stringify({ type: "action", id: "y1", action: { type: "set-live", provider: "youtube", channel: "dQw4w9WgXcQ" } }));
+      const roomMsg = (await waitFor((m) => m.type === "room" && Boolean((m as { room?: { live?: unknown } }).room?.live))) as unknown as { room: { live: { provider: string } } };
+      expect(roomMsg.room.live.provider).toBe("youtube");
+      ok.close();
+    } finally {
+      await pub.close();
+    }
+  });
+});

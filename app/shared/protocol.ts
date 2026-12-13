@@ -127,7 +127,8 @@ export type RejectReason =
   | "forbidden"
   | "rate-limited"
   | "muted"
-  | "wrong-room-kind";
+  | "wrong-room-kind"
+  | "unavailable";
 
 export type ServerMessage =
   | {

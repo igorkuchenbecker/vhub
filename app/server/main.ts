@@ -1,10 +1,29 @@
-// Ponto de entrada: `npm run server`. Porta em PORT (padrão 8787).
+// Ponto de entrada: `npm run server` (desenvolvimento) ou `npm run public` (site pronto + túnel).
+// Porta em PORT (padrão 8787). Com --public: serve dist/, desliga a Twitch e confia no túnel.
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { startServer } from "./server.ts";
+
+const isPublic = process.argv.includes("--public");
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
+if (isPublic && !existsSync(dist)) {
+  console.error("Falta o site pronto: rode `npm run build` antes.");
+  process.exit(1);
+}
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const server = await startServer({ port, host: process.env.HOST ?? "127.0.0.1", allowedOrigins });
+const server = await startServer({
+  port,
+  host: process.env.HOST ?? "127.0.0.1",
+  allowedOrigins,
+  ...(isPublic ? { staticDir: dist, disableTwitch: true, behindTunnel: true } : {}),
+});
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
+if (isPublic) {
+  console.log("Modo público: site pronto servido daqui; Twitch desligada.");
+  console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);
+}
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => void server.close().then(() => process.exit(0)));

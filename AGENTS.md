@@ -35,9 +35,11 @@ Spotify; dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. A
 | 2026-12-12 | A música entra na sala por rodízio de DJs ([ADR 0004](docs/adr/0004-rodizio-de-djs.md)). |
 | 2026-12-12 | Código sob AGPL-3.0-only ([ADR 0005](docs/adr/0005-licenca-agpl.md)). |
 | 2026-12-12 | Modo 04 autorizado: protótipo com sala de música e sala de live; servidor em TypeScript no Node 22. |
+| 2026-12-12 | Abrir para testes por túnel rápido da Cloudflare a partir do PC do Igor (sem conta, temporário), com a Twitch desligada no modo público. |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
-Agreement antes de qualquer hospedagem pública (o texto não carregou para o agente); rodada local do
+Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;
+no `npm run public` ela fica desligada); rodada local do
 Igor (YouTube e Twitch não abrem na nuvem).
 
 ## Como trabalhar aqui

@@ -50,6 +50,18 @@ export function startLivePlayer(conn: RoomConnection): void {
     input.value = "";
   };
   $("live-clear").onclick = () => conn.act({ type: "clear-live" });
+  // Servidor público pode ter a Twitch desligada (pendência do acordo de desenvolvedor).
+  void fetch("/api/config")
+    .then((r) => r.json() as Promise<{ twitch?: boolean }>)
+    .then((cfg) => {
+      if (cfg.twitch !== false) return;
+      const select = $<HTMLSelectElement>("live-provider");
+      select.querySelector('option[value="twitch"]')?.remove();
+      select.value = "youtube";
+      $<HTMLInputElement>("live-input").placeholder = "Link da live do YouTube";
+      $("live-note").textContent = "Só a moderação troca a live. Neste servidor só o YouTube está ligado; Twitch e Kick ainda não.";
+    })
+    .catch(() => undefined);
 
   addRoomHooks({ onRoomChange: render });
   render();

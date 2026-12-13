@@ -2,9 +2,13 @@
 //   POST /api/rooms            {kind: "music"|"live"} -> {roomId, code, ownerKey, kind}
 //   GET  /api/rooms/:code      -> {roomId, kind}
 //   GET  /api/catalog          -> faixas locais [{id, title, duration}]
+//   GET  /api/config           -> {twitch} (o que está ligado neste servidor)
+//   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
+import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, normalize, resolve as resolvePath, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage } from "../shared/protocol.ts";
@@ -21,6 +25,40 @@ export interface ServerOptions {
   /** Origens aceitas no WebSocket (ex.: https://vhub.example). Vazio = todas (desenvolvimento). */
   allowedOrigins?: string[];
   tickMs?: number;
+  /** Pasta do site pronto (`npm run build` gera `dist/`). Sem ela, só API e WebSocket. */
+  staticDir?: string;
+  /** Desliga a Twitch nas salas de live (pendência: ler o Twitch Developer Agreement). */
+  disableTwitch?: boolean;
+  /** Atrás do túnel da Cloudflare: IP real vem em CF-Connecting-IP e o WebSocket exige mesma origem. */
+  behindTunnel?: boolean;
+}
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".wav": "audio/wav",
+  ".json": "application/json; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-frame-options": "DENY",
+};
+
+/** Mesma origem: o host do Origin bate com o Host pedido (o túnel repassa o Host público). */
+export function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 }
 
 export interface RunningServer {
@@ -58,10 +96,43 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     res.end(JSON.stringify(body));
   }
 
+  function clientIp(req: IncomingMessage): string {
+    const cf = req.headers["cf-connecting-ip"];
+    if (opts.behindTunnel && typeof cf === "string" && cf) return cf;
+    return req.socket.remoteAddress ?? "?";
+  }
+
+  const root = opts.staticDir ? resolvePath(opts.staticDir) : null;
+  async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
+    // Caminho dentro de root, sem "..": qualquer outra coisa vira a página do app.
+    let rel: string;
+    try {
+      rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "");
+    } catch {
+      rel = "";
+    }
+    let file = join(root!, rel);
+    if (!file.startsWith(root! + sep) && file !== root) file = join(root!, "index.html");
+    try {
+      if (!(await stat(file)).isFile()) throw new Error("dir");
+    } catch {
+      file = join(root!, "index.html"); // rotas do app (/, /r/CODIGO) caem na página principal
+    }
+    try {
+      const body = await readFile(file);
+      const type = TYPES[extname(file)] ?? "application/octet-stream";
+      const cache = file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache";
+      res.writeHead(200, { "content-type": type, "cache-control": cache, ...SECURITY_HEADERS });
+      res.end(body);
+    } catch {
+      json(res, 404, { error: "não encontrado" });
+    }
+  }
+
   function handleHttp(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "POST" && url.pathname === "/api/rooms") {
-      const ip = req.socket.remoteAddress ?? "?";
+      const ip = clientIp(req);
       let lim = createLimits.get(ip);
       if (!lim) createLimits.set(ip, (lim = new RateLimiter(10, 60_000)));
       if (!lim.allow(now())) return json(res, 429, { error: "muitas salas criadas; tente daqui a pouco" });
@@ -94,6 +165,11 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       return json(res, 200, [...(opts.catalog ?? LOCAL_CATALOG)].map(([id, t]) => ({ id, title: t.title, duration: t.duration })));
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
+    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch });
+    if (root && (req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
+      void serveStatic(url.pathname, res);
+      return;
+    }
     json(res, 404, { error: "não encontrado" });
   }
 
@@ -103,6 +179,10 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   wss.on("connection", (ws, req) => {
     const origin = req.headers.origin;
     if (opts.allowedOrigins?.length && (!origin || !opts.allowedOrigins.includes(origin))) {
+      ws.close(1008, "origem não permitida");
+      return;
+    }
+    if (opts.behindTunnel && !opts.allowedOrigins?.length && !sameOrigin(origin, req.headers.host)) {
       ws.close(1008, "origem não permitida");
       return;
     }
@@ -149,6 +229,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         return;
       }
       if (msg.type !== "action") return;
+      if (opts.disableTwitch && msg.action.type === "set-live" && msg.action.provider === "twitch") {
+        return sendNow({ type: "rejected", actionId: msg.id, reason: "unavailable" });
+      }
       const before = room.code;
       const { out, disconnect } = room.act(memberId, msg.id, msg.baseVersion, msg.action, now());
       registry.syncCode(room, before);
