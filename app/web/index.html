@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>vhub</title>
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/room.css">
+</head>
+<body>
+  <!-- Início: criar uma sala -->
+  <main id="home" class="center" hidden>
+    <section class="card hero">
+      <h1><span class="logo">vhub</span></h1>
+      <p>Uma sala com personagens para ouvir música ou assistir lives com outras pessoas. Sem cadastro: crie a sala e mande o link.</p>
+      <div class="row">
+        <button id="create-music" class="primary">Criar sala de música</button>
+        <button id="create-live" class="primary alt">Criar sala de live</button>
+      </div>
+      <p id="home-error" class="bad" role="alert"></p>
+      <p class="muted small">Protótipo. As salas ficam só na memória do servidor e somem quando ficam vazias.</p>
+    </section>
+  </main>
+
+  <!-- Entrada: escolher o personagem -->
+  <main id="gate" class="center" hidden>
+    <form id="gate-form" class="card gate-card">
+      <h1 id="gate-title">Entrar na sala</h1>
+      <label>Seu nome <input id="g-name" maxlength="24" required autocomplete="nickname"></label>
+      <fieldset>
+        <legend>Personagem</legend>
+        <div id="g-species" class="species"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Cor</legend>
+        <div id="g-colors" class="row"></div>
+      </fieldset>
+      <label>Acessório
+        <select id="g-acc">
+          <option value="none">nenhum</option>
+          <option value="beanie">gorro</option>
+          <option value="cap">boné</option>
+          <option value="goggles">óculos</option>
+        </select>
+      </label>
+      <button class="primary" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Erro definitivo -->
+  <main id="fatal" class="center" hidden>
+    <section class="card hero">
+      <h1>Ops</h1>
+      <p id="fatal-text"></p>
+      <a href="/">Voltar ao início</a>
+    </section>
+  </main>
+
+  <!-- Sala -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <a class="logo" href="/" aria-label="vhub, início">vhub</a>
+      <div class="now">
+        <span class="label" id="now-label">Tocando agora</span>
+        <span id="now-title">Nada tocando</span>
+      </div>
+      <span id="conn" class="conn" role="status"></span>
+      <button id="share" class="ghost">Copiar link</button>
+      <span class="count" title="Pessoas na sala"><span aria-hidden="true">👥</span> <span id="count">0</span></span>
+    </header>
+
+    <main class="stage-wrap">
+      <div class="tv">
+        <!-- Telão: o player oficial entra aqui (PRs 3 e 4), sempre visível e sem nada por cima. -->
+        <div id="screen" class="screen" aria-label="Telão">
+          <div id="screen-idle" class="screen-idle"></div>
+        </div>
+        <svg id="scene" viewBox="0 0 960 440" role="application" tabindex="0"
+             aria-label="Pista. Clique para andar ou use as setas do teclado.">
+          <defs>
+            <pattern id="checker" width="80" height="80" patternUnits="userSpaceOnUse">
+              <rect width="80" height="80" fill="#1d3b3a"/>
+              <rect width="40" height="40" fill="#2a8f6a"/>
+              <rect x="40" y="40" width="40" height="40" fill="#2a8f6a"/>
+            </pattern>
+            <radialGradient id="spot" cx="50%" cy="0%" r="80%">
+              <stop offset="0" stop-color="#ff6b6b" stop-opacity=".35"/>
+              <stop offset="1" stop-color="#ff6b6b" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="960" height="440" fill="url(#checker)"/>
+          <rect width="960" height="440" fill="url(#spot)"/>
+          <g id="booth">
+            <g id="dj-slot"></g>
+            <rect x="380" y="34" width="200" height="54" rx="8" fill="#242a5c" stroke="#16122b" stroke-width="4"/>
+            <circle cx="430" cy="58" r="13" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
+            <circle cx="530" cy="58" r="13" fill="#16122b" stroke="#4ef0a0" stroke-width="3"/>
+            <text id="dj-name" x="480" y="108" text-anchor="middle" class="dj-label"></text>
+          </g>
+          <g id="sofa">
+            <rect x="40" y="350" width="220" height="76" rx="18" fill="#7a3e7a" stroke="#16122b" stroke-width="4"/>
+            <rect x="52" y="378" width="196" height="38" rx="10" fill="#9a4f9a" stroke="#16122b" stroke-width="3"/>
+          </g>
+          <g id="crowd"></g>
+        </svg>
+      </div>
+
+      <div class="booth-controls">
+        <button id="meh" class="vote meh" aria-pressed="false">Meh <span id="meh-n">0</span></button>
+        <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
+        <button id="woot" class="vote woot" aria-pressed="false">Curti! <span id="woot-n">0</span></button>
+      </div>
+
+      <div class="panels">
+        <details id="dj-panel" class="panel music-only" open>
+          <summary>Cabine · <span id="djq-n">0</span> na fila de DJs</summary>
+          <ol id="djq" class="plain-ol"></ol>
+          <div class="row">
+            <button id="dj-join">Entrar na fila de DJs</button>
+            <button id="dj-leave" hidden>Sair da cabine</button>
+            <button id="skip" hidden>Pular faixa</button>
+          </div>
+          <h2>Sua lista</h2>
+          <ol id="my-list" class="plain-ol"></ol>
+          <div class="row">
+            <select id="catalog" aria-label="Faixa do catálogo"></select>
+            <button id="add-track">Adicionar à lista</button>
+          </div>
+        </details>
+        <details id="people-panel" class="panel">
+          <summary>Pessoas · <span id="people-n">0</span></summary>
+          <ul id="people" class="plain"></ul>
+          <div id="owner-tools" class="row" hidden>
+            <button id="new-link">Gerar link novo</button>
+            <span class="muted small">O link antigo para de funcionar; quem já está na sala continua.</span>
+          </div>
+        </details>
+      </div>
+    </main>
+
+    <aside class="chat" aria-label="Chat">
+      <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
+        <button type="submit" aria-label="Enviar">➤</button>
+      </form>
+    </aside>
+
+    <section class="sr-only" aria-live="polite">
+      <h2>Quem está na sala</h2>
+      <ul id="sr-members"></ul>
+    </section>
+  </div>
+  <script type="module" src="/main.ts"></script>
+</body>
+</html>

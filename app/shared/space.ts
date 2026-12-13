@@ -1,4 +1,4 @@
-// Espaço 2D da sala (PoC 3). O cliente envia apenas o destino; o servidor
+// Espaço 2D da pista (abaixo do telão). O cliente envia apenas o destino; o servidor
 // valida e repassa. Posições são "perdíveis": a última sempre vence.
 
 export interface RoomBounds {
@@ -10,10 +10,10 @@ export interface RoomBounds {
 
 export const DEFAULT_BOUNDS: RoomBounds = {
   width: 960,
-  height: 600,
+  height: 440,
   blocked: [
-    { x: 400, y: 0, w: 160, h: 90 }, // vitrola
-    { x: 60, y: 460, w: 240, h: 90 }, // sofá
+    { x: 380, y: 0, w: 200, h: 90 }, // cabine de DJ
+    { x: 40, y: 340, w: 220, h: 90 }, // sofá
   ],
 };
 

@@ -1,0 +1,116 @@
+// Entrada do cliente: início (criar sala), escolha de personagem e sala. Rotas: "/" e "/r/CODIGO".
+import { ACCESSORIES, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
+import { cleanProfile } from "../shared/validate.ts";
+import { fatal, miniSvg, SPECIES_PT } from "./ui.ts";
+import { openRoom } from "./room-view.ts";
+import { store } from "./store.ts";
+
+const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+const COLORS = ["#c9a7ff", "#ff7a6b", "#4ef0a0", "#ffd36b", "#6bc7ff", "#ff9bd2"];
+
+function show(view: "home" | "gate" | "fatal" | "app"): void {
+  for (const v of ["home", "gate", "fatal", "app"]) $(v).hidden = v !== view;
+}
+
+
+// ---------- início ----------
+async function createRoom(kind: RoomKind): Promise<void> {
+  $("home-error").textContent = "";
+  try {
+    const res = await fetch("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind }) });
+    const body = (await res.json()) as { roomId?: string; code?: string; ownerKey?: string; error?: string };
+    if (!res.ok || !body.roomId || !body.code || !body.ownerKey) throw new Error(body.error ?? "falha ao criar a sala");
+    store.setOwnerKey(body.roomId, body.ownerKey);
+    history.pushState(null, "", `/r/${body.code}`);
+    void route();
+  } catch (err) {
+    $("home-error").textContent = `Não deu para criar a sala: ${(err as Error).message}`;
+  }
+}
+$("create-music").onclick = () => void createRoom("music");
+$("create-live").onclick = () => void createRoom("live");
+
+// ---------- escolha de personagem ----------
+function gate(kind: RoomKind): Promise<Profile> {
+  const saved = store.profile();
+  const pick = {
+    species: (saved?.species && (SPECIES as readonly string[]).includes(saved.species) ? saved.species : SPECIES[Math.floor(Math.random() * SPECIES.length)]!) as Species,
+    color: saved?.color && COLORS.includes(saved.color) ? saved.color : COLORS[Math.floor(Math.random() * COLORS.length)]!,
+  };
+  $<HTMLInputElement>("g-name").value = saved?.name ?? "";
+  $<HTMLSelectElement>("g-acc").value = saved?.accessory ?? "none";
+  $("gate-title").textContent = kind === "live" ? "Entrar na sala de live" : "Entrar na sala de música";
+
+  const render = () => {
+    $("g-species").replaceChildren(
+      ...SPECIES.map((s) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(s === pick.species));
+        b.setAttribute("aria-label", SPECIES_PT[s]);
+        b.append(miniSvg(s, pick.color));
+        b.onclick = () => {
+          pick.species = s;
+          render();
+        };
+        return b;
+      }),
+    );
+    $("g-colors").replaceChildren(
+      ...COLORS.map((c) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "swatch";
+        b.style.background = c;
+        b.setAttribute("aria-label", `cor ${c}`);
+        b.setAttribute("aria-pressed", String(c === pick.color));
+        b.onclick = () => {
+          pick.color = c;
+          render();
+        };
+        return b;
+      }),
+    );
+  };
+  render();
+  show("gate");
+  $<HTMLInputElement>("g-name").focus();
+  return new Promise((resolve) => {
+    $<HTMLFormElement>("gate-form").onsubmit = (ev) => {
+      ev.preventDefault();
+      const acc = $<HTMLSelectElement>("g-acc").value as Accessory;
+      const profile = cleanProfile({
+        name: $<HTMLInputElement>("g-name").value,
+        color: pick.color,
+        species: pick.species,
+        accessory: (ACCESSORIES as readonly string[]).includes(acc) ? acc : "none",
+      });
+      store.setProfile(profile);
+      resolve(profile);
+    };
+  });
+}
+
+// ---------- rotas ----------
+async function route(): Promise<void> {
+  const m = /^\/r\/([A-Za-z0-9_-]{1,32})\/?$/.exec(location.pathname);
+  if (!m) return show("home");
+  const code = m[1]!;
+  let info: { roomId: string; kind: RoomKind };
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
+    if (res.status === 404) return fatal("Sala não encontrada. O link pode ter expirado ou a sala ficou vazia e foi apagada.");
+    if (!res.ok) throw new Error(String(res.status));
+    info = (await res.json()) as { roomId: string; kind: RoomKind };
+  } catch {
+    return fatal("Não foi possível falar com o servidor do vhub.");
+  }
+  // Quem já está nesta sala (nesta aba) volta direto, sem escolher personagem de novo.
+  const saved = store.profile();
+  const profile = store.resume(info.roomId) && saved ? cleanProfile(saved) : await gate(info.kind);
+  show("app");
+  openRoom(info.roomId, code, info.kind, profile);
+}
+
+addEventListener("popstate", () => location.reload());
+void route();

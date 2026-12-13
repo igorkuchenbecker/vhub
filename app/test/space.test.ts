@@ -3,7 +3,7 @@ import { clampDestination, positionAt, WALK_SPEED } from "../shared/space.ts";
 
 describe("espaço da sala", () => {
   it("prende o destino dentro da sala", () => {
-    expect(clampDestination(-50, 9999)).toEqual({ x: 18, y: 582 });
+    expect(clampDestination(-50, 9999)).toEqual({ x: 18, y: 422 });
   });
   it("recusa destino dentro de um móvel e valores inválidos", () => {
     expect(clampDestination(480, 40)).toBeNull();

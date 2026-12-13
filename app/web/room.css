@@ -1,0 +1,112 @@
+/* Layout na direção das referências do Igor: barra "tocando agora" no topo, telão e pista
+   dentro de uma moldura de TV, cabine de DJ com votos, chat à direita, painéis embaixo.
+   Visual próprio, sem copiar arte de terceiros. */
+body {
+  background:
+    radial-gradient(circle at 20% 10%, #2a2f6e 0, transparent 40%),
+    radial-gradient(circle at 80% 90%, #3a1f5e 0, transparent 40%),
+    var(--bg);
+  min-height: 100vh;
+}
+.center { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+.hero { width: min(560px, 100%); display: grid; gap: 10px; }
+.hero .logo { font-size: 40px; }
+button.primary.alt { background: var(--coral); border-color: var(--coral); color: #2b0b0b; }
+.gate-card { width: min(520px, 100%); display: grid; gap: 12px; }
+.gate-card label { display: grid; gap: 4px; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.species { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.species button { padding: 4px; }
+.species button[aria-pressed="true"], .swatch[aria-pressed="true"] { outline: 3px solid var(--neon); }
+.species svg { width: 100%; height: 64px; }
+.swatch { width: 32px; height: 32px; border-radius: 50%; padding: 0; }
+
+.app {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  grid-template-rows: auto 1fr;
+  height: 100vh;
+}
+.topbar {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 18px;
+  padding: 10px 18px;
+  border-bottom: 2px solid var(--line);
+  background: rgba(13, 16, 48, .85);
+}
+.logo { color: var(--coral); font-size: 22px; letter-spacing: .04em; font-weight: 800; text-decoration: none; }
+.conn { font-size: 12px; color: var(--gold); }
+.now { display: grid; line-height: 1.2; }
+.now .label { color: var(--neon); font-size: 12px; }
+.now #now-title { font-weight: 700; font-size: 17px; }
+.count { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+.ghost { background: transparent; }
+
+.stage-wrap { position: relative; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
+.stage-wrap > * { flex: none; }
+.tv {
+  border: 14px solid #4a4f8a;
+  border-radius: 38px;
+  box-shadow: 0 0 0 4px #16122b, inset 0 0 0 4px #16122b, 0 0 40px rgba(78, 240, 160, .15);
+  overflow: hidden;
+  background: #0d1030;
+  display: block;
+}
+/* Telão: no mínimo 400×300 quando houver player (exigência da Twitch); nada fica por cima dele. */
+.screen { display: block; position: relative; width: clamp(min(400px, 100%), 48%, 640px); aspect-ratio: 16 / 9; margin: 12px auto 0; background: #05061a; border: 4px solid #16122b; border-radius: 10px; overflow: hidden; }
+.screen iframe, .screen video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.screen-idle { position: absolute; inset: 0; display: flex; gap: 6px; align-items: flex-end; justify-content: center; padding: 14% 18%; }
+.screen-idle i { flex: 1; background: var(--neon); border-radius: 3px; animation: viz 1s ease-in-out infinite alternate; }
+.screen-idle i:nth-child(3n) { background: var(--coral); }
+.screen-idle.paused i { animation-play-state: paused; opacity: .35; }
+@keyframes viz { from { height: 15%; } to { height: 100%; } }
+#scene { display: block; width: 100%; height: auto; aspect-ratio: 960 / 440; cursor: pointer; }
+#scene:focus-visible { outline: 3px solid var(--neon); outline-offset: -3px; }
+.name-label { font: 600 12px system-ui, sans-serif; fill: #e9ecff; paint-order: stroke; stroke: #16122b; stroke-width: 3px; }
+.dj-label { font: 700 13px system-ui, sans-serif; fill: #4ef0a0; paint-order: stroke; stroke: #16122b; stroke-width: 3px; }
+.me .name-label { fill: var(--gold); }
+.away { opacity: .45; }
+.dancing .bob { animation: bob .5s ease-in-out infinite alternate; }
+.meh .bob { transform: translateY(3px) rotate(-4deg); filter: saturate(.4); }
+@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+.reaction { font-size: 22px; animation: rise 2.5s ease-out forwards; }
+@keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
+
+.booth-controls { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.vote { font-weight: 700; padding: 10px 22px; border-width: 2px; }
+.vote.woot { border-color: var(--neon); color: var(--neon); }
+.vote.meh { border-color: var(--coral); color: var(--coral); }
+.vote[aria-pressed="true"].woot { background: var(--neon); color: #0b1a14; }
+.vote[aria-pressed="true"].meh { background: var(--coral); color: #2b0b0b; }
+.reacts { display: flex; gap: 4px; }
+.reacts button { padding: 6px 8px; font-size: 18px; }
+
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; }
+.panel summary { cursor: pointer; font-weight: 600; }
+.panel h2 { margin-top: 12px; }
+.plain-ol { margin: 8px 0; padding-left: 22px; }
+.plain-ol li { padding: 2px 0; }
+.plain-ol li button, #people button { padding: 2px 8px; font-size: 13px; margin-left: 6px; }
+#people li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+#people .tag { font-size: 11px; color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 0 5px; }
+.small { font-size: 12px; margin: 6px 0 0; }
+.app.live .music-only { display: none; }
+
+.chat { border-left: 2px solid var(--line); display: grid; min-width: 0; overflow: hidden; grid-template-rows: 1fr auto; min-height: 0; background: rgba(13, 16, 48, .6); }
+.chat-log { list-style: none; margin: 0; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.chat-log li { display: grid; grid-template-columns: 36px 1fr; gap: 8px; align-items: center; }
+.chat-log svg { width: 36px; height: 36px; background: var(--panel-2); border-radius: 50%; border: 2px solid var(--line); }
+.chat-log .who { font-size: 12px; color: var(--muted); display: block; }
+.chat-log .bubble { background: var(--panel-2); border-radius: 10px; padding: 4px 9px; display: inline-block; word-break: break-word; }
+.chat-log .system { grid-template-columns: 1fr; color: var(--muted); font-size: 12px; text-align: center; }
+.chat-form { display: flex; min-width: 0; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
+.chat-form input { flex: 1; min-width: 0; }
+
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto auto 260px; height: auto; }
+  .chat { border-left: 0; border-top: 2px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dancing .bob, .screen-idle i, .reaction { animation: none !important; }
+}
