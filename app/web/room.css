@@ -208,3 +208,20 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .app.live #booth { display: none; }
 .screen-cta { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(5, 6, 26, .72); text-align: center; padding: 16px; }
 .screen-cta p { margin: 0; font-size: 18px; font-weight: 600; }
+
+/* Spotify: capa + nome + link de volta no telão (para todo mundo) e seção na cabine. */
+.sp-card { position: absolute; inset: 0; display: flex; align-items: center; gap: 4%; padding: 4% 5%; background: radial-gradient(circle at 25% 40%, rgba(78, 240, 160, .16), transparent 60%), #05061a; }
+.sp-cover { height: 86%; aspect-ratio: 1; width: auto; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 2px #3a3d8a, 0 0 24px rgba(78, 240, 160, .25); }
+.sp-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sp-meta strong { font-size: clamp(15px, 2.2vw, 24px); line-height: 1.15; overflow-wrap: anywhere; }
+.sp-from { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--neon); }
+.sp-open { color: var(--neon); font-weight: 600; width: fit-content; }
+.sp-status { margin: 4px 0 0; color: var(--gold); font-size: 14px; }
+.sp-card.ok .sp-status { color: var(--muted); }
+.sp-meta button { width: fit-content; }
+.sp-panel { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sp-warn { margin: 0 0 6px; padding: 8px 10px; border: 1px solid rgba(255, 211, 107, .45); border-radius: 8px; color: var(--text); background: rgba(255, 211, 107, .08); }
+@media (max-width: 640px) {
+  .sp-card { gap: 10px; padding: 10px; }
+  .sp-status { font-size: 12px; }
+}

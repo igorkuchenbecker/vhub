@@ -15,14 +15,21 @@ if (isPublic && !existsSync(dist)) {
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const youtubeKey = process.env.YOUTUBE_API_KEY?.trim();
+const spotifyClientId = process.env.SPOTIFY_CLIENT_ID?.trim();
+if (spotifyClientId && !/^[A-Za-z0-9]{32}$/.test(spotifyClientId)) {
+  console.error("SPOTIFY_CLIENT_ID inválido: copie o Client ID (32 caracteres) do Spotify Developer Dashboard.");
+  process.exit(1);
+}
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
   allowedOrigins,
   ...(isPublic ? { staticDir: dist, disableTwitch: true, behindTunnel: true } : {}),
   ...(youtubeKey ? { searchVideos: youtubeSearch(youtubeKey) } : {}),
+  ...(spotifyClientId ? { spotifyClientId } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
+console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (isPublic) {
   console.log("Modo público: site pronto servido daqui; Twitch desligada.");
   console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);

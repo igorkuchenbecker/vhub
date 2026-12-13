@@ -4,6 +4,7 @@ import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../share
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { buildScene, createSofa } from "./scene-art.ts";
+import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { button, fatal, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
@@ -48,6 +49,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     onFatal: fatal,
   });
   const onQueueMessage = kind === "music" ? mountTrackQueue(conn) : undefined;
+  const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
@@ -345,6 +347,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   function onMessage(msg: ServerMessage): void {
     onQueueMessage?.(msg);
+    onSpotifyMessage?.(msg);
     switch (msg.type) {
       case "welcome":
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");

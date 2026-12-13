@@ -78,6 +78,18 @@
         <!-- Telão: o player oficial entra aqui (PRs 3 e 4), sempre visível e sem nada por cima. -->
         <div id="screen" class="screen" aria-label="Telão">
           <div id="screen-idle" class="screen-idle"></div>
+          <!-- Faixa do Spotify: capa, nome e link de volta, para todo mundo (política do Spotify). -->
+          <div id="sp-card" class="sp-card" hidden>
+            <img id="sp-cover" class="sp-cover" alt="Capa do álbum" width="300" height="300" hidden>
+            <div class="sp-meta">
+              <span class="sp-from">Música do Spotify</span>
+              <strong id="sp-title"></strong>
+              <span id="sp-artist" class="muted"></span>
+              <a id="sp-open" class="sp-open" target="_blank" rel="noopener noreferrer">Ouvir no Spotify</a>
+              <p id="sp-status" class="sp-status" role="status"></p>
+              <button id="sp-connect" class="primary" hidden>Conectar Spotify</button>
+            </div>
+          </div>
           <!-- Só aparece quando o telão está vazio (nunca por cima de um player). -->
           <div id="screen-cta" class="screen-cta" hidden>
             <p id="screen-cta-text">Nada tocando.</p>
@@ -140,6 +152,28 @@
             <select id="catalog" aria-label="Faixa do catálogo"></select>
             <button id="add-track">Adicionar faixa local</button>
           </div>
+          <section id="sp-panel" class="sp-panel" aria-labelledby="sp-panel-title">
+            <h2 id="sp-panel-title">Spotify</h2>
+            <p class="sp-warn small">Cada pessoa ouve na <strong>própria conta Spotify Premium</strong>. Quem não tem
+              Premium vê a capa e o nome da faixa, mas não ouve: para tocar para todo mundo, use YouTube.</p>
+            <p id="sp-panel-status" class="muted small" role="status"></p>
+            <div id="sp-login" class="row" hidden>
+              <button id="sp-login-btn" class="primary">Conectar Spotify</button>
+            </div>
+            <div id="sp-tools" hidden>
+              <p class="row small"><span id="sp-who" class="muted"></span> <button id="sp-logout" class="ghost">Desconectar</button></p>
+              <form id="sp-form" class="track-form">
+                <input id="sp-input" placeholder="Link de playlist, álbum ou faixa do Spotify" aria-label="Link do Spotify" autocomplete="off" required>
+                <button type="submit">Adicionar</button>
+              </form>
+              <div class="row">
+                <select id="sp-playlists" aria-label="Suas playlists do Spotify"></select>
+                <button id="sp-add-playlist">Adicionar playlist</button>
+              </div>
+            </div>
+            <p class="muted small">No modo de teste do Spotify, só até 5 contas cadastradas por quem criou o app conseguem
+              conectar. Sem conta? A faixa aparece no telão com o link "Ouvir no Spotify".</p>
+          </section>
         </section>
         <section id="live-panel" class="tab-panel live-only" role="tabpanel" aria-labelledby="tab-live" hidden>
           <h2>Telão</h2>

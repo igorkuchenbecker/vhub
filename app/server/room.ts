@@ -261,6 +261,21 @@ export class Room {
         seat.playlist.push({ id: randomUUID().slice(0, 8), ...track });
         return { out: this.playlistChanged(seat), disconnect: [] };
       }
+      case "append-tracks": {
+        if (!music) return reject("wrong-room-kind");
+        if (!Array.isArray(action.tracks) || action.tracks.length === 0 || action.tracks.length > MAX_PLAYLIST) return reject("invalid");
+        const space = MAX_PLAYLIST - seat.playlist.length;
+        if (space <= 0) return reject("invalid");
+        const clean: Track[] = [];
+        for (const t of action.tracks) {
+          const track = cleanTrackInput(t, this.catalog);
+          if (!track) return reject("invalid");
+          clean.push({ id: randomUUID().slice(0, 8), ...track });
+        }
+        // Entra o que couber; o cliente avisa quantas ficaram de fora.
+        seat.playlist.push(...clean.slice(0, space));
+        return { out: this.playlistChanged(seat), disconnect: [] };
+      }
       case "remove-track":
       case "prioritize-track": {
         if (!music) return reject("wrong-room-kind");

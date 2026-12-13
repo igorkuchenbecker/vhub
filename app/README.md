@@ -11,7 +11,7 @@ desabilitada"), use `npm.cmd` no lugar de `npm`.
 ```sh
 cd app
 npm install
-npm run dev         # servidor (8787) + cliente; abra http://localhost:5173
+npm run dev         # servidor (8787) + cliente; abra http://127.0.0.1:5173
 npm test            # testes unitários e de integração
 npm run typecheck
 ```
@@ -57,6 +57,62 @@ No modo público:
 - RISCO: quem tiver o link entra. A moderação é a do protótipo (expulsar, silenciar, link novo).
 - FATO VERIFICADO (docs da Cloudflare, 13/12/2026): o túnel rápido é para testes, sem garantia de
   ficar no ar, com até 200 requisições simultâneas, e o endereço muda a cada vez.
+
+## Spotify (cada pessoa na própria conta)
+
+O DJ pode pôr playlists, álbuns ou faixas do Spotify na lista. Cada pessoa ouve na **própria conta
+Spotify Premium**, num player "vhub" no navegador; a sala só combina qual faixa toca e em que ponto.
+Nenhum áudio passa pelo vhub, e o servidor nunca vê os tokens (login com PKCE direto no Spotify).
+
+Limites (FATO VERIFICADO, docs do Spotify, 13/12/2026; detalhes no ADR 0007):
+- só toca para quem tem **Premium**; quem não tem vê capa, nome e o link "Ouvir no Spotify";
+- o app fica no tier **Personal**: até **5 contas**, cadastradas uma a uma no Dashboard;
+- o Spotify não aceita `localhost`: abra o vhub por `http://127.0.0.1:5173`.
+
+### Criar o Client ID (uma vez)
+
+1. Entre em <https://developer.spotify.com/dashboard> com a sua conta Spotify (Premium) e aceite os termos.
+2. **Create app**. Nome: `vhub (teste)` (não pode começar com "Spot"). Descrição: qualquer uma.
+3. Em **Redirect URIs**, adicione e clique em **Add** para cada uma:
+   - `http://127.0.0.1:5173/spotify/callback` (rodando com `npm.cmd run dev`);
+   - `http://127.0.0.1:8787/spotify/callback` (rodando com `npm.cmd run public`, abrindo direto no PC).
+4. Em **Which API/SDKs are you planning to use?**, marque **Web API** e **Web Playback SDK**. Salve.
+5. Na página do app, copie o **Client ID** (32 letras e números). O client secret **não** é usado.
+6. Em **User Management**, cadastre o nome e o e-mail da conta Spotify de cada pessoa que vai ouvir
+   (até 5, contando você). Quem não estiver na lista recebe erro ao conectar.
+
+### Rodar com o Spotify ligado (PowerShell)
+
+```powershell
+cd app
+$env:SPOTIFY_CLIENT_ID = "cole_o_client_id_aqui"
+npm.cmd run dev
+```
+
+Abra `http://127.0.0.1:5173`, crie a sala, vá em **Cabine → Spotify → Conectar Spotify**, autorize e
+cole um link de playlist (ou escolha uma das suas). Entre na fila de DJs. O `$env:` vale só para aquele
+terminal; para deixar fixo: `setx SPOTIFY_CLIENT_ID "..."` e abra um PowerShell novo.
+
+### Pelo túnel da Cloudflare
+
+O endereço `https://algo.trycloudflare.com` muda a cada vez que o túnel abre. Então, a cada túnel novo:
+
+1. Terminal 1: `$env:SPOTIFY_CLIENT_ID = "..."` e `npm.cmd run public`.
+2. Terminal 2: `cloudflared tunnel --url http://localhost:8787` e copie o endereço.
+3. No Dashboard, em **Edit settings → Redirect URIs**, adicione `https://ENDEREÇO-DO-TUNEL/spotify/callback`
+   e salve (dá para apagar as antigas).
+
+Cada amigo precisa estar no **User Management** e ter Premium. Sem isso, ele vê a faixa no telão e
+continua na sala, mas não ouve.
+
+### Como funciona
+
+- O DJ lê a playlist com o próprio token (`GET /playlists/{id}/items`, até 200 itens, entram até 50
+  faixas). Podcasts, arquivos locais e playlists criadas pelo próprio Spotify ficam de fora.
+- Cada ouvinte manda o próprio player tocar a faixa na posição da sala (`PUT /me/player/play`) e o
+  vhub corrige por salto quando o desvio passa de 400 ms (HIPÓTESE, não medido com o Spotify real).
+- Se a pessoa puser o Spotify para tocar em outro aparelho, o vhub retoma uma vez; se acontecer de
+  novo, desiste até a próxima faixa e avisa.
 
 ## Reprodução
 

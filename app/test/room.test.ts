@@ -10,6 +10,16 @@ const OWNER_KEY = "segredo-do-dono";
 const local = (source: string): TrackInput => ({ provider: "local", source, title: "x", duration: 1 });
 const yt = (source: string, duration = 30_000): TrackInput => ({ provider: "youtube", source, title: "Vídeo", duration });
 
+const sp = (source: string, extra: Partial<TrackInput> = {}): TrackInput => ({
+  provider: "spotify",
+  source,
+  title: "Faixa",
+  duration: 200_000,
+  artist: "Banda",
+  image: "https://i.scdn.co/image/ab67616d00001e02ff9ca10b55ce82ae553c8228",
+  ...extra,
+});
+
 let seq = 0;
 function setup(kind: "music" | "live" = "music") {
   const room = new Room({ id: "r1", kind, code: "c1", ownerKey: OWNER_KEY, catalog: CATALOG, random: () => 0.5 }, 0);
@@ -327,5 +337,46 @@ describe("sala de live", () => {
     const { join, act } = setup("music");
     const owner = join("Dona", true);
     expect(rejected(act(owner, { type: "set-live", provider: "twitch", channel: "x" }).out)).toBe("wrong-room-kind");
+  });
+});
+
+describe("Spotify na lista do DJ", () => {
+  it("adiciona várias faixas de uma vez, até encher a lista", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const ids = Array.from({ length: 48 }, (_, i) => `4uLU6hMCjMI75M1A2tKUQ${String.fromCharCode(65 + (i % 26))}`);
+    act(a, { type: "append-tracks", tracks: ids.slice(0, 40).map((id) => sp(id)) });
+    expect(room.playlist(a)).toHaveLength(40);
+    expect(room.playlist(a)[0]).toMatchObject({ provider: "spotify", artist: "Banda", durationKnown: true, duration: 200_000 });
+    // Só cabem 10: o resto fica de fora sem erro.
+    act(a, { type: "append-tracks", tracks: ids.slice(0, 20).map((id) => sp(id)) });
+    expect(room.playlist(a)).toHaveLength(50);
+    expect(rejected(act(a, { type: "append-tracks", tracks: [sp(ids[0]!)] }).out)).toBe("invalid");
+  });
+
+  it("recusa faixa do Spotify sem duração, com id inválido ou em sala de live", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "append-tracks", tracks: [sp("4uLU6hMCjMI75M1A2tKUQC", { duration: undefined })] }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "append-tracks", tracks: [sp("curto")] }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "append-tracks", tracks: [] }).out)).toBe("invalid");
+    expect(room.playlist(a)).toHaveLength(0);
+    const live = setup("live");
+    const b = live.join("Bia");
+    expect(rejected(live.act(b, { type: "append-tracks", tracks: [sp("4uLU6hMCjMI75M1A2tKUQC")] }).out)).toBe("wrong-room-kind");
+  });
+
+  it("descarta capa fora do CDN do Spotify e toca pela duração informada", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    act(a, { type: "append-tracks", tracks: [sp("4uLU6hMCjMI75M1A2tKUQC", { image: "https://evil.example/x.png", duration: 61_500 })] });
+    const [track] = room.playlist(a);
+    expect(track?.image).toBeUndefined();
+    act(a, { type: "join-djs" });
+    expect(room.state().playback?.track.provider).toBe("spotify");
+    expect(room.tick(61_499).length).toBe(0);
+    room.tick(61_500);
+    // A faixa acabou na duração informada; no rodízio, a mesma lista volta a tocar.
+    expect(room.state().playback?.startedAt).toBeGreaterThanOrEqual(61_500);
   });
 });

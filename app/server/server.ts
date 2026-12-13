@@ -3,7 +3,7 @@
 //   GET  /api/rooms/:code      -> {roomId, kind}
 //   GET  /api/catalog          -> faixas locais [{id, title, duration}]
 //   GET  /api/youtube/search    -> vídeos encontrados, se a busca estiver configurada
-//   GET  /api/config           -> {twitch} (o que está ligado neste servidor)
+//   GET  /api/config           -> {twitch, spotifyClientId} (o que está ligado neste servidor)
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -33,6 +33,11 @@ export interface ServerOptions {
   disableTwitch?: boolean;
   /** Atrás do túnel da Cloudflare: IP real vem em CF-Connecting-IP e o WebSocket exige mesma origem. */
   behindTunnel?: boolean;
+  /**
+   * Client ID do app no Spotify Developer Dashboard. É público (vai para o navegador, que faz o
+   * login com PKCE direto no Spotify); o vhub não tem client secret nem vê os tokens de ninguém.
+   */
+  spotifyClientId?: string;
 }
 
 const TYPES: Record<string, string> = {
@@ -179,7 +184,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
-    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch });
+    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null });
     if (root && (req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
       void serveStatic(url.pathname, res);
       return;
