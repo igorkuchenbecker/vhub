@@ -1,0 +1,163 @@
+// Contrato entre o navegador e o servidor do vhub. JSON sobre WebSocket.
+// O servidor recusa versões de protocolo diferentes da sua.
+
+export const PROTOCOL_VERSION = 1;
+
+export const ROOM_KINDS = ["music", "live"] as const;
+export type RoomKind = (typeof ROOM_KINDS)[number];
+
+export const SPECIES = ["octopus", "cat", "skull", "mushroom", "crow", "kid"] as const;
+export type Species = (typeof SPECIES)[number];
+export const ACCESSORIES = ["none", "beanie", "cap", "goggles"] as const;
+export type Accessory = (typeof ACCESSORIES)[number];
+export const REACTIONS = ["❤️", "🔥", "👏", "🎵", "😂", "👀"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export type Role = "owner" | "mod" | "member";
+/** "listening" | "away" (caiu ou saiu da aba) | "cant-play" (o player falhou só para essa pessoa). */
+export type Status = "listening" | "away" | "cant-play";
+export type Vote = "woot" | "meh";
+
+export type MusicProvider = "local" | "youtube";
+export type LiveProvider = "youtube" | "twitch";
+
+export interface Track {
+  /** Id do item na lista do DJ (gerado pelo servidor). */
+  id: string;
+  title: string;
+  /** Duração em ms. */
+  duration: number;
+  provider: MusicProvider;
+  /** Id da faixa no catálogo local, ou id do vídeo do YouTube. */
+  source: string;
+}
+
+export interface Playback {
+  track: Track;
+  djId: string;
+  /** Instante (relógio do servidor, ms) em que a posição 0 da faixa "aconteceu". */
+  startedAt: number;
+}
+
+export interface LiveChannel {
+  provider: LiveProvider;
+  /** Login do canal na Twitch, ou id do vídeo ao vivo no YouTube. */
+  channel: string;
+  setBy: string;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  color: string;
+  species: Species;
+  accessory: Accessory;
+  role: Role;
+  status: Status;
+  muted: boolean;
+  /** Destino atual; a posição na tela é interpolada a partir de `from`/`t0`. */
+  x: number;
+  y: number;
+  fromX: number;
+  fromY: number;
+  t0: number;
+}
+
+/** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */
+export interface RoomState {
+  kind: RoomKind;
+  /** Cresce a cada mudança da reprodução ou da fila de DJs. */
+  version: number;
+  playback: Playback | null;
+  /** Fila de DJs, na ordem em que vão tocar. O DJ atual fica fora dela enquanto toca. */
+  djQueue: string[];
+  votes: { woot: string[]; meh: string[] };
+  live: LiveChannel | null;
+}
+
+export interface Profile {
+  name: string;
+  color: string;
+  species: Species;
+  accessory: Accessory;
+}
+
+/** Itens que o cliente pede para pôr na própria lista (o servidor gera os ids). */
+export interface TrackInput {
+  title: string;
+  duration: number;
+  provider: MusicProvider;
+  source: string;
+}
+
+export type Action =
+  | { type: "join-djs" }
+  | { type: "leave-djs" }
+  | { type: "set-playlist"; tracks: TrackInput[] }
+  /** Exige baseVersion: dois "pular" simultâneos pulam uma faixa só. */
+  | { type: "skip" }
+  | { type: "vote"; vote: Vote }
+  | { type: "react"; emoji: string }
+  | { type: "chat"; text: string }
+  | { type: "move"; x: number; y: number }
+  | { type: "status"; status: Status }
+  | { type: "set-live"; provider: LiveProvider; channel: string }
+  | { type: "clear-live" }
+  // Moderação
+  | { type: "kick"; memberId: string }
+  | { type: "mute"; memberId: string; muted: boolean }
+  | { type: "remove-dj"; memberId: string }
+  | { type: "set-role"; memberId: string; role: "mod" | "member" }
+  | { type: "new-link" };
+
+export type ClientMessage =
+  | { type: "hello"; protocol: number; profile: Profile; resume?: { memberId: string; key: string }; ownerKey?: string }
+  | { type: "ping"; t0: number }
+  | { type: "action"; id: string; baseVersion?: number; action: Action };
+
+export type RejectReason =
+  | "duplicate"
+  | "stale"
+  | "invalid"
+  | "forbidden"
+  | "rate-limited"
+  | "muted"
+  | "wrong-room-kind";
+
+export type ServerMessage =
+  | {
+      type: "welcome";
+      you: { memberId: string; resumeKey: string; role: Role };
+      serverNow: number;
+      room: RoomState;
+      members: Member[];
+      playlist: Track[];
+      /** Só para o dono: código atual do link da sala. */
+      code?: string;
+    }
+  | { type: "pong"; t0: number; ts: number }
+  | { type: "room"; room: RoomState }
+  | { type: "member-joined"; member: Member }
+  | { type: "member-left"; memberId: string }
+  | { type: "member"; member: Member }
+  | { type: "moved"; memberId: string; fromX: number; fromY: number; x: number; y: number; t0: number }
+  | { type: "chat"; memberId: string; text: string; at: number }
+  | { type: "react"; memberId: string; emoji: Reaction }
+  | { type: "playlist"; tracks: Track[] }
+  | { type: "link"; code: string }
+  | { type: "rejected"; actionId: string; reason: RejectReason }
+  | { type: "kicked" }
+  | { type: "error"; message: string };
+
+export function parseClientMessage(raw: string): ClientMessage | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null || typeof (data as { type?: unknown }).type !== "string") {
+    return null;
+  }
+  return data as ClientMessage;
+}

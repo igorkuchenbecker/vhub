@@ -1,0 +1,163 @@
+// Integração: servidor real em processo, clientes WebSocket de verdade.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
+import { startServer, type RunningServer } from "../server/server.ts";
+
+let server: RunningServer;
+beforeEach(async () => {
+  server = await startServer({ port: 0, tickMs: 50 });
+});
+afterEach(async () => {
+  await server.close();
+});
+
+class Client {
+  readonly ws: WebSocket;
+  readonly inbox: ServerMessage[] = [];
+  private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
+  closed: Promise<number>;
+
+  constructor(query: string) {
+    this.ws = new WebSocket(`${server.url.replace("http", "ws")}/ws?${query}`);
+    this.ws.on("message", (d) => {
+      const m = JSON.parse(d.toString()) as ServerMessage;
+      this.inbox.push(m);
+      this.waiters = this.waiters.filter((w) => (w.pred(m) ? (w.resolve(m), false) : true));
+    });
+    this.closed = new Promise((r) => this.ws.on("close", (code) => r(code)));
+  }
+
+  async open(): Promise<void> {
+    if (this.ws.readyState === WebSocket.OPEN) return;
+    await new Promise((r) => this.ws.once("open", r));
+  }
+
+  send(m: ClientMessage): void {
+    this.ws.send(JSON.stringify(m));
+  }
+
+  next<T extends ServerMessage["type"]>(type: T, pred: (m: Extract<ServerMessage, { type: T }>) => boolean = () => true): Promise<Extract<ServerMessage, { type: T }>> {
+    const match = (m: ServerMessage) => m.type === type && pred(m as Extract<ServerMessage, { type: T }>);
+    const found = this.inbox.find(match);
+    if (found) {
+      this.inbox.splice(this.inbox.indexOf(found), 1);
+      return Promise.resolve(found as Extract<ServerMessage, { type: T }>);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`sem mensagem ${type}`)), 2_000);
+      this.waiters.push({
+        pred: match,
+        resolve: (m) => {
+          clearTimeout(timer);
+          this.inbox.splice(this.inbox.indexOf(m), 1);
+          resolve(m as Extract<ServerMessage, { type: T }>);
+        },
+      });
+    });
+  }
+}
+
+async function createRoom(kind: string) {
+  const res = await fetch(`${server.url}/api/rooms`, { method: "POST", body: JSON.stringify({ kind }) });
+  return { status: res.status, body: (await res.json()) as { roomId: string; code: string; ownerKey: string; kind: string } };
+}
+
+async function enter(query: string, name: string, extra: Partial<Extract<ClientMessage, { type: "hello" }>> = {}) {
+  const c = new Client(query);
+  await c.open();
+  c.send({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name, color: "#123456", species: "crow", accessory: "none" }, ...extra });
+  return c;
+}
+
+describe("servidor", () => {
+  it("cria sala, entra pelo link e acha a sala pelo código", async () => {
+    const { status, body } = await createRoom("music");
+    expect(status).toBe(201);
+    expect(body.kind).toBe("music");
+    const found = await fetch(`${server.url}/api/rooms/${body.code}`);
+    expect(await found.json()).toEqual({ roomId: body.roomId, kind: "music" });
+    expect((await fetch(`${server.url}/api/rooms/nao-existe`)).status).toBe(404);
+    expect((await createRoom("cinema")).status).toBe(400);
+  });
+
+  it("rodízio de ponta a ponta: o dono entra, outro vê a faixa e o chat", async () => {
+    const { body } = await createRoom("music");
+    const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey });
+    const w1 = await dona.next("welcome");
+    expect(w1.you.role).toBe("owner");
+    expect(w1.code).toBe(body.code);
+
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const w2 = await ana.next("welcome");
+    expect(w2.you.role).toBe("member");
+    expect(w2.code).toBeUndefined();
+    await dona.next("member-joined", (m) => m.member.name === "Ana");
+
+    dona.send({ type: "action", id: "p1", action: { type: "set-playlist", tracks: [{ provider: "local", source: "click-60", title: "", duration: 1 }] } });
+    await dona.next("playlist");
+    dona.send({ type: "action", id: "j1", action: { type: "join-djs" } });
+    const room = await ana.next("room", (m) => m.room.playback !== null);
+    expect(room.room.playback?.djId).toBe(w1.you.memberId);
+
+    ana.send({ type: "action", id: "c1", action: { type: "chat", text: "  que som!  " } });
+    const chat = await dona.next("chat");
+    expect(chat).toMatchObject({ memberId: w2.you.memberId, text: "que som!" });
+  });
+
+  it("recusa protocolo diferente e mensagens antes do hello", async () => {
+    const { body } = await createRoom("music");
+    const c = new Client(`code=${body.code}`);
+    await c.open();
+    c.send({ type: "ping", t0: 1 });
+    expect((await c.next("error")).message).toMatch(/hello/);
+    expect(await c.closed).toBe(1008);
+
+    const d = await enter(`code=${body.code}`, "X", { protocol: 999 });
+    expect((await d.next("error")).message).toMatch(/protocolo/);
+  });
+
+  it("volta à sala pelo id com a chave de retorno, mesmo depois de link novo", async () => {
+    const { body } = await createRoom("music");
+    const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey });
+    await dona.next("welcome");
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const w = await ana.next("welcome");
+    ana.ws.close();
+    await dona.next("member", (m) => m.member.status === "away");
+
+    dona.send({ type: "action", id: "l1", action: { type: "new-link" } });
+    const link = await dona.next("link");
+    expect(link.code).not.toBe(body.code);
+    expect((await fetch(`${server.url}/api/rooms/${body.code}`)).status).toBe(404);
+
+    const back = await enter(`room=${body.roomId}`, "Ana", { resume: { memberId: w.you.memberId, key: w.you.resumeKey } });
+    const w2 = await back.next("welcome");
+    expect(w2.you.memberId).toBe(w.you.memberId);
+
+    const stranger = await enter(`room=${body.roomId}`, "Estranho");
+    expect((await stranger.next("error")).message).toMatch(/link expirado/);
+  });
+
+  it("expulsão fecha a conexão de quem foi expulso", async () => {
+    const { body } = await createRoom("live");
+    const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey });
+    await dona.next("welcome");
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const w = await ana.next("welcome");
+    dona.send({ type: "action", id: "k1", action: { type: "kick", memberId: w.you.memberId } });
+    await ana.next("kicked");
+    expect(await ana.closed).toBe(4001);
+    await dona.next("member-left");
+  });
+
+  it("responde ping com o relógio do servidor", async () => {
+    const { body } = await createRoom("live");
+    const c = await enter(`code=${body.code}`, "Ana");
+    await c.next("welcome");
+    c.send({ type: "ping", t0: 123 });
+    const pong = await c.next("pong");
+    expect(pong.t0).toBe(123);
+    expect(typeof pong.ts).toBe("number");
+  });
+});
