@@ -1,4 +1,5 @@
-// O que o navegador guarda: o último perfil, a chave de dono e a chave de retorno de cada sala.
+// O que o navegador guarda: o último perfil, a chave de anfitrião, a chave de dono e a chave de
+// retorno de cada sala.
 // Nada disso sai do navegador, exceto quando enviado ao próprio servidor do vhub.
 import type { Profile } from "../shared/protocol.ts";
 
@@ -23,6 +24,8 @@ export const store = {
   setProfile: (p: Profile) => set("vhub.profile", p),
   ownerKey: (roomId: string): string | undefined => get<string>(`vhub.owner.${roomId}`) ?? undefined,
   setOwnerKey: (roomId: string, key: string) => set(`vhub.owner.${roomId}`, key),
+  hostKey: (): string | undefined => get<string>("vhub.hostKey") ?? undefined,
+  setHostKey: (key: string) => set("vhub.hostKey", key),
   // A chave de retorno fica só nesta aba (sessionStorage): duas abas são duas pessoas.
   resume: (roomId: string): { memberId: string; key: string } | undefined => {
     try {

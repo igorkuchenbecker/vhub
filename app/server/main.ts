@@ -2,6 +2,7 @@
 // Porta em PORT (padrão 8787). Com --public: serve dist/, desliga a Twitch e confia no túnel.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { newSecret } from "./room.ts";
 import { startServer } from "./server.ts";
 import { youtubeSearch } from "./youtube-search.ts";
 
@@ -20,6 +21,13 @@ if (spotifyClientId && !/^[A-Za-z0-9]{32}$/.test(spotifyClientId)) {
   console.error("SPOTIFY_CLIENT_ID inválido: copie o Client ID (32 caracteres) do Spotify Developer Dashboard.");
   process.exit(1);
 }
+// Modo público: só quem tem a chave de anfitrião cria salas. VHUB_HOST_KEY fixa a chave; sem ela,
+// uma nova é sorteada a cada vez que o servidor sobe.
+const hostKey = isPublic ? process.env.VHUB_HOST_KEY?.trim() || newSecret(9) : undefined;
+if (hostKey && hostKey.length < 8) {
+  console.error("VHUB_HOST_KEY curta demais: use pelo menos 8 caracteres.");
+  process.exit(1);
+}
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
@@ -27,11 +35,13 @@ const server = await startServer({
   ...(isPublic ? { staticDir: dist, disableTwitch: true, behindTunnel: true } : {}),
   ...(youtubeKey ? { searchVideos: youtubeSearch(youtubeKey) } : {}),
   ...(spotifyClientId ? { spotifyClientId } : {}),
+  ...(hostKey ? { hostKey } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (isPublic) {
   console.log("Modo público: site pronto servido daqui; Twitch desligada.");
+  console.log(`Chave de anfitrião (só você precisa dela, para criar salas): ${hostKey}`);
   console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);
 }
 

@@ -48,6 +48,7 @@ input, select { min-height: 40px; background: #161a3e; color: var(--text); borde
 input::placeholder { color: #8890c4; }
 input:hover, select:hover { border-color: #5a62b0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.grow { flex: 1 1 14rem; }
 .muted { color: var(--muted); }
 .big { font-size: 28px; font-variant-numeric: tabular-nums; }
 .ok { color: var(--neon); }

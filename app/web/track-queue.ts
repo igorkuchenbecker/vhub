@@ -1,6 +1,7 @@
 import type { Action, ServerMessage, TrackInput, VideoSearchResult } from "../shared/protocol.ts";
 import { MAX_PLAYLIST } from "../shared/validate.ts";
 import type { RoomConnection } from "./connection.ts";
+import { store } from "./store.ts";
 import { button, formatDuration, REJECT_PT } from "./ui.ts";
 import { parseVideoId } from "./youtube.ts";
 
@@ -90,7 +91,9 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
     results.replaceChildren();
     searchStatus.textContent = "Buscando vídeos…";
     try {
-      const response = await fetch(`/api/youtube/search?${new URLSearchParams({ q: query })}`, { signal });
+      const seat = store.resume(conn.roomId);
+      const params = new URLSearchParams({ q: query, room: conn.roomId, member: seat?.memberId ?? "", key: seat?.key ?? "" });
+      const response = await fetch(`/api/youtube/search?${params}`, { signal });
       const data = await response.json() as { results?: VideoSearchResult[]; error?: string };
       if (signal.aborted) return;
       if (!response.ok && data.error) {

@@ -94,6 +94,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("screen-idle").classList.toggle("paused", !r?.playback && !r?.live);
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
+    $("invite-code").textContent = conn.role === "owner" ? conn.code : "";
     renderCta();
   }
 
@@ -351,7 +352,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     switch (msg.type) {
       case "welcome":
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");
-        if (conn.role === "owner") systemLine("Você é o dono desta sala. Copie o link e mande para quem quiser.");
+        if (conn.role === "owner") systemLine("Você é o dono desta sala. Só entra quem tem o código de convite: copie o link e mande para quem você chamar.");
         break;
       case "member-joined":
         systemLine(`${msg.member.name} chegou`);
@@ -375,7 +376,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       }
       case "link":
         history.replaceState(null, "", `/r/${msg.code}`);
-        systemLine("Link novo gerado. O antigo não funciona mais.");
+        systemLine(`Código de convite trocado para ${msg.code}. O código e o link antigos não funcionam mais.`);
         break;
       case "kicked":
         return;
