@@ -83,7 +83,9 @@ Nenhum áudio passa pelo vhub, e o servidor nunca vê os tokens (login com PKCE 
 Limites (FATO VERIFICADO, docs do Spotify, 13/12/2026; detalhes no ADR 0007):
 - só toca para quem tem **Premium**; quem não tem vê capa, nome e o link "Ouvir no Spotify";
 - o app fica no tier **Personal**: até **5 contas**, cadastradas uma a uma no Dashboard;
-- o Spotify não aceita `localhost`: abra o vhub por `http://127.0.0.1:5173`.
+- o Spotify não aceita `localhost`: abra o vhub por `http://127.0.0.1:5173`;
+- o navegador precisa do **Widevine** (DRM): Chrome, Edge e Firefox têm. O Zen (em dezembro de 2026),
+  o LibreWolf e o Brave sem Widevine não tocam; o vhub detecta e avisa no telão.
 
 ### Criar o Client ID (uma vez)
 

@@ -44,6 +44,25 @@ export interface SpotifyPlayback {
   onDrift?: (drift: number, action: string) => void;
 }
 
+const NO_DRM =
+  "Este navegador não toca o Spotify: falta o Widevine (o DRM que o Spotify exige). Acontece no Zen, no LibreWolf e no Brave sem Widevine. Use Chrome, Edge ou Firefox.";
+
+/**
+ * O SDK toca áudio protegido por Widevine. Navegadores sem licença do Widevine (ex.: Zen, em
+ * dezembro de 2026) carregam o SDK mas falham ao tocar; aqui detectamos antes, pela EME.
+ */
+async function hasWidevine(): Promise<boolean> {
+  if (!navigator.requestMediaKeySystemAccess) return false;
+  try {
+    await navigator.requestMediaKeySystemAccess("com.widevine.alpha", [
+      { initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] },
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => void }): SpotifyPlayback {
   const api: SpotifyPlayback = {} as SpotifyPlayback;
   let player: SpotifyPlayer | null = null;
@@ -87,6 +106,10 @@ export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => v
   }
 
   async function create(): Promise<void> {
+    if (!(await hasWidevine())) {
+      debug("sem Widevine (com.widevine.alpha) neste navegador");
+      return fail(NO_DRM);
+    }
     let Spotify;
     try {
       Spotify = await loadSpotifySdk();
