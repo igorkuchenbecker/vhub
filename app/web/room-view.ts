@@ -76,6 +76,33 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("screen-idle").classList.toggle("paused", !r?.playback && !r?.live);
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
+    renderCta();
+  }
+
+  /** Telão vazio: diz o que fazer e leva ao painel certo. */
+  function renderCta(): void {
+    const r = conn.room;
+    const empty = kind === "music" ? !r?.playback : !r?.live;
+    const cta = $("screen-cta");
+    if (!empty || !r) {
+      cta.hidden = true;
+      return;
+    }
+    const inQueue = r.djQueue.includes(conn.memberId ?? "");
+    let text = "Nada tocando. Que tal pôr uma música?";
+    let label = "Tocar algo";
+    if (kind === "live") {
+      text = conn.isMod() ? "Nenhuma live no telão." : "Esperando a moderação escolher uma live.";
+      label = conn.isMod() ? "Escolher uma live" : "";
+    } else if (inQueue) {
+      text = "Você está na fila, mas sua lista está vazia.";
+      label = "Adicionar faixas";
+    }
+    $("screen-cta-text").textContent = text;
+    const btn = $<HTMLButtonElement>("screen-cta-btn");
+    btn.textContent = label;
+    btn.hidden = !label;
+    cta.hidden = false;
   }
 
   function renderAvatars(): void {
@@ -224,7 +251,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       ...[...conn.members.values()].map((m) => {
         const li = document.createElement("li");
         const vote = v.woot.includes(m.id) ? ", curtindo" : v.meh.includes(m.id) ? ", achou meh" : "";
-        const dj = conn.room?.playback?.djId === m.id ? ", é a DJ da vez" : "";
+        const dj = conn.room?.playback?.djId === m.id ? ", está na cabine de DJ" : "";
         li.textContent = `${m.name} (${SPECIES_PT[m.species]}), ${regionName(m.x, m.y)}, ${STATUS_PT[m.status]}${vote}${dj}`;
         return li;
       }),
@@ -387,6 +414,12 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("dj-leave").onclick = () => conn.act({ type: "leave-djs" });
   $("skip").onclick = () => conn.act({ type: "skip" });
   $("new-link").onclick = () => conn.act({ type: "new-link" });
+  $("screen-cta-btn").onclick = () => {
+    const panel = $<HTMLDetailsElement>(kind === "live" ? "live-panel" : "dj-panel");
+    panel.open = true;
+    panel.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    $<HTMLElement>(kind === "live" ? "live-input" : "catalog").focus({ preventScroll: true });
+  };
   $("share").onclick = async () => {
     const link = `${location.origin}/r/${conn.code}`;
     try {

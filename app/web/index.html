@@ -77,6 +77,11 @@
         <!-- Telão: o player oficial entra aqui (PRs 3 e 4), sempre visível e sem nada por cima. -->
         <div id="screen" class="screen" aria-label="Telão">
           <div id="screen-idle" class="screen-idle"></div>
+          <!-- Só aparece quando o telão está vazio (nunca por cima de um player). -->
+          <div id="screen-cta" class="screen-cta" hidden>
+            <p id="screen-cta-text">Nada tocando.</p>
+            <button id="screen-cta-btn" class="primary"></button>
+          </div>
         </div>
         <svg id="scene" viewBox="0 0 960 440" role="application" tabindex="0"
              aria-label="Pista. Clique para andar ou use as setas do teclado.">
