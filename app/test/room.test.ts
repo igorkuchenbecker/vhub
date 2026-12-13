@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+import type { Action, ServerMessage, TrackInput } from "../shared/protocol.ts";
+import { RECONNECT_GRACE, Room, type Out } from "../server/room.ts";
+
+const CATALOG = new Map([
+  ["click-60", { title: "Cliques", duration: 60_000 }],
+  ["tones-45", { title: "Arpejo", duration: 45_000 }],
+]);
+const OWNER_KEY = "segredo-do-dono";
+const local = (source: string): TrackInput => ({ provider: "local", source, title: "x", duration: 1 });
+const yt = (source: string, duration = 30_000): TrackInput => ({ provider: "youtube", source, title: "Vídeo", duration });
+
+let seq = 0;
+function setup(kind: "music" | "live" = "music") {
+  const room = new Room({ id: "r1", kind, code: "c1", ownerKey: OWNER_KEY, catalog: CATALOG, random: () => 0.5 }, 0);
+  const join = (name: string, owner = false) => {
+    const r = room.join({ name, color: "#ff00aa", species: "cat", accessory: "cap" }, 0, undefined, owner ? OWNER_KEY : undefined);
+    if (!r.ok) throw new Error(r.reason);
+    return r.memberId;
+  };
+  const act = (who: string, action: Action, now = 0, baseVersion?: number) =>
+    room.act(who, `a${++seq}`, baseVersion, action, now);
+  return { room, join, act };
+}
+
+function rejected(out: Out[]): string | undefined {
+  const m = out.find((o) => o.msg.type === "rejected")?.msg as Extract<ServerMessage, { type: "rejected" }> | undefined;
+  return m?.reason;
+}
+
+describe("entrada", () => {
+  it("limpa o perfil e só dá papel de dono com a chave certa", () => {
+    const { room, join } = setup();
+    const a = join("  Ana   Clara  ", true);
+    const b = join("<b>Bia</b>");
+    expect(room.member(a)).toMatchObject({ name: "Ana Clara", role: "owner", species: "cat", color: "#ff00aa" });
+    expect(room.member(b)?.role).toBe("member");
+    const bad = room.join({ name: "", color: "red", species: "dragão" }, 0, undefined, "chute");
+    expect(bad.ok && room.member(bad.memberId)).toMatchObject({ name: "anônimo", color: "#7ee0b0", species: "kid", role: "member" });
+  });
+
+  it("volta com o mesmo lugar dentro do prazo e perde o lugar depois", () => {
+    const { room, join } = setup();
+    const a = join("Ana");
+    const welcome = room.welcome(a, 0);
+    const key = welcome.type === "welcome" ? welcome.you.resumeKey : "";
+    room.disconnect(a, 1_000);
+    expect(room.member(a)?.status).toBe("away");
+    const back = room.join({ name: "Outro" }, 5_000, { memberId: a, key });
+    expect(back).toMatchObject({ ok: true, memberId: a, resumed: true });
+    expect(room.member(a)).toMatchObject({ name: "Ana", status: "listening" });
+
+    const wrongKey = room.join({ name: "Intruso" }, 5_000, { memberId: a, key: "errada" });
+    expect(wrongKey.ok && wrongKey.memberId).not.toBe(a);
+
+    room.disconnect(a, 10_000);
+    room.tick(10_000 + RECONNECT_GRACE);
+    expect(room.member(a)).toBeUndefined();
+  });
+});
+
+describe("rodízio de DJs", () => {
+  it("alterna entre DJs, uma faixa por vez, e cada lista gira", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] });
+    act(b, { type: "set-playlist", tracks: [yt("dQw4w9WgXcQ", 10_000)] });
+    expect(rejected(act(a, { type: "join-djs" }).out)).toBeUndefined();
+    act(b, { type: "join-djs" });
+
+    const order: string[] = [];
+    let t = 0;
+    for (let i = 0; i < 4; i++) {
+      const pb = room.state().playback!;
+      order.push(`${pb.djId === a ? "A" : "B"}:${pb.track.source}`);
+      t = pb.startedAt + pb.track.duration;
+      room.tick(t);
+    }
+    expect(order).toEqual(["A:click-60", "B:dQw4w9WgXcQ", "A:tones-45", "B:dQw4w9WgXcQ"]);
+    // A próxima faixa começa exatamente quando a anterior termina, sem buraco.
+    expect(room.state().playback!.startedAt).toBe(t);
+  });
+
+  it("não deixa entrar na fila sem faixas nem duas vezes", () => {
+    const { join, act } = setup();
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "join-djs" }).out)).toBe("invalid");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    act(a, { type: "join-djs" });
+    expect(rejected(act(a, { type: "join-djs" }).out)).toBe("invalid");
+  });
+
+  it("rejeita faixas fora do catálogo local e ids de vídeo inválidos", () => {
+    const { join, act, room } = setup();
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "set-playlist", tracks: [local("../../etc/passwd")] }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "set-playlist", tracks: [local("nao-existe")] }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "set-playlist", tracks: [yt("curto")] }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "set-playlist", tracks: [yt("dQw4w9WgXcQ", -1)] }).out)).toBe("invalid");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    // Título e duração da faixa local vêm do catálogo, não do cliente.
+    expect(room.playlist(a)[0]).toMatchObject({ title: "Cliques", duration: 60_000 });
+  });
+
+  it("dois pulos simultâneos pulam uma faixa só", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] });
+    act(a, { type: "join-djs" });
+    const v = room.state().version;
+    const first = room.state().playback!.track.source;
+    const r1 = act(a, { type: "skip" }, 1_000, v);
+    const r2 = act(owner, { type: "skip" }, 1_000, v);
+    expect(rejected(r1.out)).toBeUndefined();
+    expect(rejected(r2.out)).toBe("stale");
+    expect(room.state().playback!.track.source).not.toBe(first);
+  });
+
+  it("só o DJ atual ou a moderação pulam", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    act(a, { type: "join-djs" });
+    expect(rejected(act(b, { type: "skip" }, 0, room.state().version).out)).toBe("forbidden");
+  });
+
+  it("DJ que sai da cabine no meio da faixa encerra a faixa e não volta para a fila", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    act(b, { type: "set-playlist", tracks: [local("tones-45")] });
+    act(a, { type: "join-djs" });
+    act(b, { type: "join-djs" });
+    act(a, { type: "leave-djs" }, 5_000);
+    const s = room.state();
+    expect(s.playback).toMatchObject({ djId: b, startedAt: 5_000 });
+    expect(s.djQueue).toEqual([]);
+    room.tick(5_000 + 45_000);
+    expect(room.state().playback?.djId).toBe(b); // Bia é a única DJ e toca de novo
+  });
+
+  it("DJ que cai continua tocando no prazo de volta e sai da fila depois", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    act(a, { type: "join-djs" });
+    room.disconnect(a, 1_000);
+    room.tick(20_000);
+    expect(room.state().playback?.djId).toBe(a);
+    room.tick(1_000 + RECONNECT_GRACE);
+    expect(room.state().playback).toBeNull();
+  });
+
+  it("votos valem para a faixa atual e zeram na troca", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    expect(rejected(act(b, { type: "vote", vote: "woot" }).out)).toBe("invalid"); // nada tocando
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] });
+    act(a, { type: "join-djs" });
+    act(b, { type: "vote", vote: "woot" });
+    act(b, { type: "vote", vote: "meh" });
+    expect(room.state().votes).toEqual({ woot: [], meh: [b] });
+    room.tick(60_000);
+    expect(room.state().votes).toEqual({ woot: [], meh: [] });
+  });
+});
+
+describe("social", () => {
+  it("limita o chat e corta mensagens longas", () => {
+    const { join, act } = setup();
+    const a = join("Ana");
+    const results = Array.from({ length: 6 }, () => rejected(act(a, { type: "chat", text: "oi" }, 100).out));
+    expect(results.slice(0, 5)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(results[5]).toBe("rate-limited");
+    const long = act(a, { type: "chat", text: "x".repeat(2_000) }, 10_000).out[0]!.msg;
+    expect(long.type === "chat" && long.text.length).toBe(500);
+    expect(rejected(act(a, { type: "chat", text: "   " }, 20_000).out)).toBe("invalid");
+  });
+
+  it("aceita só as reações do conjunto fixo", () => {
+    const { join, act } = setup();
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "react", emoji: "🔥" }).out)).toBeUndefined();
+    expect(rejected(act(a, { type: "react", emoji: "<img>" }).out)).toBe("invalid");
+  });
+
+  it("prende o destino na sala e informa de onde a pessoa saiu", () => {
+    const { join, act } = setup();
+    const a = join("Ana");
+    const out = act(a, { type: "move", x: 99_999, y: 300 }, 0).out[0]!.msg;
+    expect(out).toMatchObject({ type: "moved", x: 942, y: 300 });
+    expect(rejected(act(a, { type: "move", x: Number.NaN, y: 1 }, 2_000).out)).toBe("invalid");
+  });
+
+  it("ignora ações repetidas pelo mesmo id", () => {
+    const { room, join } = setup();
+    const a = join("Ana");
+    expect(room.act(a, "x1", undefined, { type: "chat", text: "oi" }, 0).out).toHaveLength(1);
+    expect(room.act(a, "x1", undefined, { type: "chat", text: "oi" }, 0).out).toHaveLength(0);
+  });
+});
+
+describe("moderação", () => {
+  it("dono expulsa; quem foi expulso não volta com a mesma identidade", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    const w = room.welcome(a, 0);
+    const key = w.type === "welcome" ? w.you.resumeKey : "";
+    const r = act(owner, { type: "kick", memberId: a });
+    expect(r.disconnect).toEqual([a]);
+    expect(r.out.find((o) => o.to === a)?.msg.type).toBe("kicked");
+    expect(room.member(a)).toBeUndefined();
+    expect(room.join({ name: "Ana" }, 0, { memberId: a, key })).toEqual({ ok: false, reason: "kicked" });
+  });
+
+  it("membro comum não modera; moderador não modera outro moderador nem o dono", () => {
+    const { join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    const b = join("Bia");
+    expect(rejected(act(a, { type: "kick", memberId: b }).out)).toBe("forbidden");
+    expect(rejected(act(a, { type: "set-role", memberId: a, role: "mod" }).out)).toBe("forbidden");
+    act(owner, { type: "set-role", memberId: a, role: "mod" });
+    act(owner, { type: "set-role", memberId: b, role: "mod" });
+    expect(rejected(act(a, { type: "mute", memberId: b, muted: true }).out)).toBe("forbidden");
+    expect(rejected(act(a, { type: "kick", memberId: owner }).out)).toBe("forbidden");
+  });
+
+  it("silenciado não fala nem reage", () => {
+    const { join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    act(owner, { type: "mute", memberId: a, muted: true });
+    expect(rejected(act(a, { type: "chat", text: "oi" }).out)).toBe("muted");
+    expect(rejected(act(a, { type: "react", emoji: "🔥" }).out)).toBe("muted");
+  });
+
+  it("tirar um DJ da cabine encerra a faixa dele", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    act(a, { type: "set-playlist", tracks: [local("click-60")] });
+    act(a, { type: "join-djs" });
+    act(owner, { type: "remove-dj", memberId: a });
+    expect(room.state().playback).toBeNull();
+  });
+
+  it("link novo troca o código e só o dono recebe", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "new-link" }).out)).toBe("forbidden");
+    const out = act(owner, { type: "new-link" }).out;
+    expect(room.code).not.toBe("c1");
+    expect(out).toEqual([{ to: owner, msg: { type: "link", code: room.code } }]);
+  });
+});
+
+describe("sala de live", () => {
+  it("só moderação troca o canal; canais são validados", () => {
+    const { room, join, act } = setup("live");
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "set-live", provider: "twitch", channel: "canal" }).out)).toBe("forbidden");
+    expect(rejected(act(owner, { type: "set-live", provider: "twitch", channel: "nome com espaço" }).out)).toBe("invalid");
+    expect(rejected(act(owner, { type: "set-live", provider: "kick" as "twitch", channel: "canal" }).out)).toBe("invalid");
+    act(owner, { type: "set-live", provider: "twitch", channel: "Canal_Legal" });
+    expect(room.state().live).toEqual({ provider: "twitch", channel: "canal_legal", setBy: owner });
+    act(owner, { type: "set-live", provider: "youtube", channel: "dQw4w9WgXcQ" });
+    expect(room.state().live?.provider).toBe("youtube");
+  });
+
+  it("não tem rodízio nem votos", () => {
+    const { join, act } = setup("live");
+    const a = join("Ana");
+    expect(rejected(act(a, { type: "set-playlist", tracks: [] }).out)).toBe("wrong-room-kind");
+    expect(rejected(act(a, { type: "join-djs" }).out)).toBe("wrong-room-kind");
+    expect(rejected(act(a, { type: "vote", vote: "woot" }).out)).toBe("wrong-room-kind");
+  });
+
+  it("sala de música não aceita canal ao vivo", () => {
+    const { join, act } = setup("music");
+    const owner = join("Dona", true);
+    expect(rejected(act(owner, { type: "set-live", provider: "twitch", channel: "x" }).out)).toBe("wrong-room-kind");
+  });
+});

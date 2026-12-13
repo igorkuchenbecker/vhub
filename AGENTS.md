@@ -5,9 +5,10 @@ do projeto; em caso de dúvida, pergunte ao Igor.
 
 ## Fase atual
 
-**Product & Architecture Design** (só documentos). Produto: `docs/PRODUCT.md`. Arquitetura:
-`docs/ARCHITECTURE.md`. Decisões: `docs/adr/`. Os PoCs descartáveis seguem em `poc/`; não há código
-de produto. Discovery: `docs/research/2026-12-12-discovery.md`. PoCs: `docs/research/poc-results.md`.
+**Implementation (Modo 04)**: protótipo em `app/`, em 4 PRs (regras da sala; cliente e cena;
+reprodução local e YouTube; sala de live com YouTube e Twitch). Sem hospedagem, banco, contas ou
+Spotify; dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetura:
+`docs/ARCHITECTURE.md`. Decisões: `docs/adr/`. Os PoCs descartáveis seguem em `poc/` só como referência.
 
 ## Princípios
 
@@ -33,14 +34,15 @@ de produto. Discovery: `docs/research/2026-12-12-discovery.md`. PoCs: `docs/rese
 | 2026-12-12 | Passar para Product & Architecture Design (só documentos). |
 | 2026-12-12 | A música entra na sala por rodízio de DJs ([ADR 0004](docs/adr/0004-rodizio-de-djs.md)). |
 | 2026-12-12 | Código sob AGPL-3.0-only ([ADR 0005](docs/adr/0005-licenca-agpl.md)). |
+| 2026-12-12 | Modo 04 autorizado: protótipo com sala de música e sala de live; servidor em TypeScript no Node 22. |
 
-Pendências abertas: linguagem do servidor do produto; formato das salas de live
-([ADR 0006](docs/adr/0006-salas-de-live.md), pedido do Igor, ainda PROPOSTA).
+Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
+Agreement antes do PR da sala de live; rodada local do Igor (YouTube e Twitch não abrem na nuvem).
 
 ## Como trabalhar aqui
 
 - Mudanças por branch e pull request; nunca direto na `main`.
-- Antes de concluir algo: `cd poc && npm test && npm run typecheck`.
+- Antes de concluir algo: `cd app && npm test && npm run typecheck` (e o mesmo em `poc/` se mexer lá).
 - Arte, músicas, fontes e imagens precisam de licença registrada. A licença do código não cobre conteúdo.
 - Referências visuais de terceiros (ex.: capturas do plug.dj) são só inspiração e não entram no repositório.
 - Ao final de uma atividade relevante, registre o checkpoint: fase, o que foi feito, testes

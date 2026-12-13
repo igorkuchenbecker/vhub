@@ -1,0 +1,460 @@
+// Regras de uma sala do vhub. Puro: sem rede e sem relógio implícito (o `now` vem de fora),
+// para ser testável. Cada operação devolve as mensagens que o servidor deve enviar.
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  REACTIONS,
+  type Action,
+  type LiveChannel,
+  type Member,
+  type Playback,
+  type Profile,
+  type Reaction,
+  type RejectReason,
+  type Role,
+  type RoomKind,
+  type RoomState,
+  type ServerMessage,
+  type Track,
+} from "../shared/protocol.ts";
+import { clampDestination, positionAt } from "../shared/space.ts";
+import { cleanChat, cleanProfile, cleanTrackInput, MAX_PLAYLIST, validLiveChannel } from "../shared/validate.ts";
+import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
+
+/** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
+export const RECONNECT_GRACE = 30_000;
+export const MAX_MEMBERS = 50;
+export const MAX_DJS = 50;
+const MAX_SEEN_ACTIONS = 2_000;
+
+/** Destino de uma mensagem: `to` = id do membro, ou null para todos (menos `except`). */
+export interface Out {
+  to: string | null;
+  except?: string;
+  msg: ServerMessage;
+}
+
+export interface LocalTrackInfo {
+  title: string;
+  duration: number;
+}
+
+interface Seat {
+  member: Member;
+  resumeKey: string;
+  connected: boolean;
+  awaySince: number;
+  playlist: Track[];
+  limits: Record<LimitKind, RateLimiter>;
+}
+
+export type JoinResult =
+  | { ok: true; memberId: string; resumed: boolean; out: Out[] }
+  | { ok: false; reason: "full" | "kicked" };
+
+export interface RoomOptions {
+  id: string;
+  kind: RoomKind;
+  code: string;
+  ownerKey: string;
+  catalog: ReadonlyMap<string, LocalTrackInfo>;
+  random?: () => number;
+}
+
+export function newSecret(bytes = 16): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+export class Room {
+  readonly id: string;
+  readonly kind: RoomKind;
+  code: string;
+  private readonly ownerKey: string;
+  private readonly catalog: ReadonlyMap<string, LocalTrackInfo>;
+  private readonly random: () => number;
+
+  private version = 0;
+  private playback: Playback | null = null;
+  private djQueue: string[] = [];
+  private live: LiveChannel | null = null;
+  private votes = { woot: new Set<string>(), meh: new Set<string>() };
+  private seats = new Map<string, Seat>();
+  private kicked = new Set<string>();
+  private seen = new Set<string>();
+  /** Último instante com alguém conectado (para o registro apagar salas vazias). */
+  lastActive: number;
+
+  constructor(opts: RoomOptions, now: number) {
+    this.id = opts.id;
+    this.kind = opts.kind;
+    this.code = opts.code;
+    this.ownerKey = opts.ownerKey;
+    this.catalog = opts.catalog;
+    this.random = opts.random ?? Math.random;
+    this.lastActive = now;
+  }
+
+  // ---------- leitura ----------
+
+  state(): RoomState {
+    return {
+      kind: this.kind,
+      version: this.version,
+      playback: this.playback,
+      djQueue: [...this.djQueue],
+      votes: { woot: [...this.votes.woot], meh: [...this.votes.meh] },
+      live: this.live,
+    };
+  }
+
+  members(): Member[] {
+    return [...this.seats.values()].map((s) => ({ ...s.member }));
+  }
+
+  member(id: string): Member | undefined {
+    const s = this.seats.get(id);
+    return s ? { ...s.member } : undefined;
+  }
+
+  playlist(id: string): Track[] {
+    return [...(this.seats.get(id)?.playlist ?? [])];
+  }
+
+  isOwnerKey(key: string | undefined): boolean {
+    return key !== undefined && key === this.ownerKey;
+  }
+
+  canResume(resume: { memberId: string; key: string } | undefined): boolean {
+    if (!resume || this.kicked.has(resume.memberId)) return false;
+    return this.seats.get(resume.memberId)?.resumeKey === resume.key;
+  }
+
+  connectedCount(): number {
+    let n = 0;
+    for (const s of this.seats.values()) if (s.connected) n++;
+    return n;
+  }
+
+  /** Mensagem de boas-vindas para quem acabou de entrar. */
+  welcome(memberId: string, now: number): ServerMessage {
+    const s = this.seats.get(memberId)!;
+    return {
+      type: "welcome",
+      you: { memberId, resumeKey: s.resumeKey, role: s.member.role },
+      serverNow: now,
+      room: this.state(),
+      members: this.members(),
+      playlist: this.playlist(memberId),
+      ...(s.member.role === "owner" ? { code: this.code } : {}),
+    };
+  }
+
+  // ---------- entrada e saída ----------
+
+  join(
+    profileInput: unknown,
+    now: number,
+    resume?: { memberId: string; key: string },
+    ownerKey?: string,
+  ): JoinResult {
+    this.lastActive = now;
+    if (resume && this.kicked.has(resume.memberId)) return { ok: false, reason: "kicked" };
+    const existing = resume ? this.seats.get(resume.memberId) : undefined;
+    if (existing && resume && existing.resumeKey === resume.key) {
+      existing.connected = true;
+      existing.member.status = "listening";
+      return { ok: true, memberId: existing.member.id, resumed: true, out: [{ to: null, except: existing.member.id, msg: { type: "member", member: { ...existing.member } } }] };
+    }
+    if (this.seats.size >= MAX_MEMBERS) return { ok: false, reason: "full" };
+
+    const profile: Profile = cleanProfile(profileInput);
+    const role: Role = this.isOwnerKey(ownerKey) ? "owner" : "member";
+    const spot = this.spawnPoint();
+    const id = randomUUID().slice(0, 8);
+    const member: Member = {
+      id,
+      ...profile,
+      role,
+      status: "listening",
+      muted: false,
+      x: spot.x,
+      y: spot.y,
+      fromX: spot.x,
+      fromY: spot.y,
+      t0: now,
+    };
+    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters() });
+    return { ok: true, memberId: id, resumed: false, out: [{ to: null, except: id, msg: { type: "member-joined", member: { ...member } } }] };
+  }
+
+  /** A conexão caiu: a pessoa fica "ausente" e mantém lugar e vez por RECONNECT_GRACE. */
+  disconnect(memberId: string, now: number): Out[] {
+    const s = this.seats.get(memberId);
+    if (!s || !s.connected) return [];
+    s.connected = false;
+    s.awaySince = now;
+    s.member.status = "away";
+    if (this.connectedCount() === 0) this.lastActive = now;
+    return [{ to: null, msg: { type: "member", member: { ...s.member } } }];
+  }
+
+  /** Chamado periodicamente: termina faixas e remove quem passou do prazo de volta. */
+  tick(now: number): Out[] {
+    const out: Out[] = [];
+    if (this.connectedCount() > 0) this.lastActive = now;
+    for (const s of [...this.seats.values()]) {
+      if (!s.connected && now - s.awaySince >= RECONNECT_GRACE) out.push(...this.removeMember(s.member.id, now));
+    }
+    const pb = this.playback;
+    if (pb && now >= pb.startedAt + pb.track.duration) {
+      this.finishCurrent(true);
+      this.startNext(pb.startedAt + pb.track.duration);
+      out.push(this.roomOut());
+    }
+    return out;
+  }
+
+  // ---------- ações ----------
+
+  /**
+   * Aplica uma ação de um membro. `actionId` deduplica reenvios; `baseVersion` só é exigido
+   * por "skip". Devolve as mensagens a enviar e, se for o caso, quem deve ser desconectado.
+   */
+  act(memberId: string, actionId: string, baseVersion: number | undefined, action: Action, now: number): { out: Out[]; disconnect: string[] } {
+    const seat = this.seats.get(memberId);
+    const none = { out: [] as Out[], disconnect: [] as string[] };
+    if (!seat || !seat.connected || typeof actionId !== "string" || actionId.length > 64) return none;
+    const key = `${memberId}:${actionId}`;
+    const reject = (reason: RejectReason) => ({
+      out: reason === "duplicate" ? [] : [{ to: memberId, msg: { type: "rejected", actionId, reason } as ServerMessage }],
+      disconnect: [] as string[],
+    });
+    if (this.seen.has(key)) return reject("duplicate");
+    this.remember(key);
+    if (typeof action !== "object" || action === null) return reject("invalid");
+
+    const limit: LimitKind = action.type === "chat" ? "chat" : action.type === "react" ? "react" : action.type === "move" ? "move" : "other";
+    if (!seat.limits[limit].allow(now)) return reject("rate-limited");
+
+    const me = seat.member;
+    const isMod = me.role === "owner" || me.role === "mod";
+    const music = this.kind === "music";
+    const live = this.kind === "live";
+
+    switch (action.type) {
+      case "set-playlist": {
+        if (!music) return reject("wrong-room-kind");
+        if (!Array.isArray(action.tracks) || action.tracks.length > MAX_PLAYLIST) return reject("invalid");
+        const tracks: Track[] = [];
+        for (const t of action.tracks) {
+          const clean = cleanTrackInput(t, this.catalog);
+          if (!clean) return reject("invalid");
+          tracks.push({ id: randomUUID().slice(0, 8), ...clean });
+        }
+        seat.playlist = tracks;
+        const out: Out[] = [{ to: memberId, msg: { type: "playlist", tracks: [...tracks] } }];
+        if (tracks.length === 0 && this.djQueue.includes(memberId)) {
+          this.djQueue = this.djQueue.filter((id) => id !== memberId);
+          this.version++;
+          out.push(this.roomOut());
+        }
+        return { out, disconnect: [] };
+      }
+      case "join-djs": {
+        if (!music) return reject("wrong-room-kind");
+        if (seat.playlist.length === 0) return reject("invalid");
+        if (this.djQueue.includes(memberId) || this.playback?.djId === memberId) return reject("invalid");
+        if (this.djQueue.length >= MAX_DJS) return reject("invalid");
+        this.djQueue.push(memberId);
+        this.version++;
+        if (!this.playback) this.startNext(now);
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "leave-djs": {
+        if (!music) return reject("wrong-room-kind");
+        if (!this.leaveBooth(memberId, now)) return reject("invalid");
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "remove-dj": {
+        if (!music) return reject("wrong-room-kind");
+        if (!isMod) return reject("forbidden");
+        if (!this.leaveBooth(action.memberId, now)) return reject("invalid");
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "skip": {
+        if (!music) return reject("wrong-room-kind");
+        if (!this.playback) return reject("invalid");
+        if (this.playback.djId !== memberId && !isMod) return reject("forbidden");
+        if (baseVersion !== this.version) return reject("stale");
+        this.finishCurrent(true);
+        this.startNext(now);
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "vote": {
+        if (!music) return reject("wrong-room-kind");
+        if (!this.playback || (action.vote !== "woot" && action.vote !== "meh")) return reject("invalid");
+        this.votes.woot.delete(memberId);
+        this.votes.meh.delete(memberId);
+        this.votes[action.vote].add(memberId);
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "react": {
+        if (me.muted) return reject("muted");
+        if (!(REACTIONS as readonly unknown[]).includes(action.emoji)) return reject("invalid");
+        return { out: [{ to: null, msg: { type: "react", memberId, emoji: action.emoji as Reaction } }], disconnect: [] };
+      }
+      case "chat": {
+        if (me.muted) return reject("muted");
+        const text = cleanChat(action.text);
+        if (!text) return reject("invalid");
+        // Repassado como texto puro; o cliente usa textContent, nunca HTML.
+        return { out: [{ to: null, msg: { type: "chat", memberId, text, at: now } }], disconnect: [] };
+      }
+      case "move": {
+        const dest = clampDestination(action.x, action.y);
+        if (!dest) return reject("invalid");
+        const from = positionAt({ x: me.fromX, y: me.fromY }, me, me.t0, now);
+        me.fromX = Math.round(from.x);
+        me.fromY = Math.round(from.y);
+        me.t0 = now;
+        me.x = dest.x;
+        me.y = dest.y;
+        return { out: [{ to: null, msg: { type: "moved", memberId, fromX: me.fromX, fromY: me.fromY, x: me.x, y: me.y, t0: now } }], disconnect: [] };
+      }
+      case "status": {
+        if (action.status !== "listening" && action.status !== "away" && action.status !== "cant-play") return reject("invalid");
+        me.status = action.status;
+        return { out: [this.memberOut(me)], disconnect: [] };
+      }
+      case "set-live": {
+        if (!live) return reject("wrong-room-kind");
+        if (!isMod) return reject("forbidden");
+        const ch = validLiveChannel(action.provider, action.channel);
+        if (!ch) return reject("invalid");
+        this.live = { ...ch, setBy: memberId };
+        this.version++;
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "clear-live": {
+        if (!live) return reject("wrong-room-kind");
+        if (!isMod) return reject("forbidden");
+        if (!this.live) return reject("invalid");
+        this.live = null;
+        this.version++;
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "kick": {
+        const target = this.seats.get(action.memberId);
+        if (!target || !this.canModerate(me, target.member)) return reject(target ? "forbidden" : "invalid");
+        this.kicked.add(target.member.id);
+        const out: Out[] = [{ to: target.member.id, msg: { type: "kicked" } }];
+        out.push(...this.removeMember(target.member.id, now));
+        return { out, disconnect: [target.member.id] };
+      }
+      case "mute": {
+        const target = this.seats.get(action.memberId);
+        if (!target || !this.canModerate(me, target.member)) return reject(target ? "forbidden" : "invalid");
+        target.member.muted = action.muted === true;
+        return { out: [this.memberOut(target.member)], disconnect: [] };
+      }
+      case "set-role": {
+        const target = this.seats.get(action.memberId);
+        if (me.role !== "owner") return reject("forbidden");
+        if (!target || target.member.role === "owner" || (action.role !== "mod" && action.role !== "member")) return reject("invalid");
+        target.member.role = action.role;
+        return { out: [this.memberOut(target.member)], disconnect: [] };
+      }
+      case "new-link": {
+        if (me.role !== "owner") return reject("forbidden");
+        this.code = newSecret(9);
+        const out: Out[] = [];
+        for (const s of this.seats.values()) if (s.member.role === "owner") out.push({ to: s.member.id, msg: { type: "link", code: this.code } });
+        return { out, disconnect: [] };
+      }
+      default:
+        return reject("invalid");
+    }
+  }
+
+  // ---------- internos ----------
+
+  private canModerate(me: Member, target: Member): boolean {
+    if (me.id === target.id || target.role === "owner") return false;
+    if (me.role === "owner") return true;
+    return me.role === "mod" && target.role === "member";
+  }
+
+  /** Tira alguém da cabine ou da fila de DJs. Se estiver tocando, a faixa acaba agora. */
+  private leaveBooth(memberId: string, now: number): boolean {
+    if (this.playback?.djId === memberId) {
+      this.finishCurrent(false);
+      this.startNext(now);
+      return true;
+    }
+    if (!this.djQueue.includes(memberId)) return false;
+    this.djQueue = this.djQueue.filter((id) => id !== memberId);
+    this.version++;
+    return true;
+  }
+
+  /** Encerra a faixa atual. `requeueDj`: o DJ volta para o fim da fila de DJs. */
+  private finishCurrent(requeueDj: boolean): void {
+    const pb = this.playback;
+    if (!pb) return;
+    this.playback = null;
+    if (requeueDj && this.seats.has(pb.djId) && !this.djQueue.includes(pb.djId)) this.djQueue.push(pb.djId);
+    this.version++;
+  }
+
+  /** Rodízio: o primeiro DJ da fila toca a primeira faixa da própria lista, que vai para o fim dela. */
+  private startNext(at: number): void {
+    this.votes = { woot: new Set(), meh: new Set() };
+    while (this.djQueue.length > 0) {
+      const djId = this.djQueue.shift()!;
+      const seat = this.seats.get(djId);
+      const track = seat?.playlist.shift();
+      if (!seat || !track) continue; // sem faixas: sai da fila
+      seat.playlist.push(track);
+      this.playback = { track, djId, startedAt: at };
+      this.version++;
+      return;
+    }
+    this.version++;
+  }
+
+  private removeMember(memberId: string, now: number): Out[] {
+    const s = this.seats.get(memberId);
+    if (!s) return [];
+    const wasPlaying = this.playback?.djId === memberId;
+    const inQueue = this.djQueue.includes(memberId);
+    if (wasPlaying || inQueue) this.leaveBooth(memberId, now);
+    this.seats.delete(memberId);
+    const hadVote = this.votes.woot.delete(memberId) || this.votes.meh.delete(memberId);
+    const out: Out[] = [{ to: null, msg: { type: "member-left", memberId } }];
+    if (wasPlaying || inQueue || hadVote) out.push(this.roomOut());
+    return out;
+  }
+
+  private remember(key: string): void {
+    this.seen.add(key);
+    if (this.seen.size > MAX_SEEN_ACTIONS) {
+      const first = this.seen.values().next().value;
+      if (first !== undefined) this.seen.delete(first);
+    }
+  }
+
+  private spawnPoint(): { x: number; y: number } {
+    for (let i = 0; i < 20; i++) {
+      const p = clampDestination(200 + this.random() * 560, 160 + this.random() * 260);
+      if (p) return p;
+    }
+    return { x: 480, y: 300 };
+  }
+
+  private roomOut(): Out {
+    return { to: null, msg: { type: "room", room: this.state() } };
+  }
+
+  private memberOut(m: Member): Out {
+    return { to: null, msg: { type: "member", member: { ...m } } };
+  }
+}
