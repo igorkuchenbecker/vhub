@@ -47,14 +47,30 @@ Para testar com amigos, o servidor roda no seu PC e a Cloudflare cria um link p�
    em `http://localhost:8787`. Pare o `npm.cmd run dev` antes, se estiver rodando.
 3. Terminal 2: `cloudflared tunnel --url http://localhost:8787`. Procure a linha com
    `https://algo-aleatorio.trycloudflare.com`: esse é o endereço para mandar.
-4. Abra esse endereço, crie a sala e use "Copiar link".
+4. Abra esse endereço, cole a **chave de anfitrião** que aparece no Terminal 1 e crie a sala.
+   Depois use "Copiar link" e mande o convite só para quem você chamar.
+
+### Quem entra (convite)
+
+- **Chave de anfitrião**: no modo público, só cria salas quem tem a chave impressa pelo
+  `npm.cmd run public`. Sem ela, quem descobrir o endereço do túnel não cria salas nem usa a busca do
+  YouTube. A chave muda a cada vez que o servidor sobe; para fixar uma (8 caracteres ou mais), use
+  `$env:VHUB_HOST_KEY = "sua-chave"` antes do `npm.cmd run public`. O navegador lembra a chave.
+- **Código de convite**: cada sala tem um código sorteado (12 caracteres) que vai no link
+  `/r/CODIGO`. O servidor confere o código na página e no WebSocket: sem ele não se entra, e o id
+  da sala só serve para quem já estava nela voltar. Quem recebeu só o código pode colar no campo
+  "Recebeu um convite?" da página inicial.
+- O dono vê o código na aba **Pessoas** e pode **Trocar código**: o código e o link antigos param
+  de funcionar na hora, e quem já está na sala continua. Para tirar alguém que já entrou, use
+  expulsar (e troque o código, para a pessoa não voltar com o link antigo).
 
 No modo público:
 - a Twitch fica desligada até a leitura do Twitch Developer Agreement (pendência). YouTube e as
   faixas de teste funcionam;
 - o WebSocket só aceita páginas do próprio endereço, e o limite de criar salas conta o IP real
   de cada pessoa (cabeçalho `CF-Connecting-IP` do túnel);
-- RISCO: quem tiver o link entra. A moderação é a do protótipo (expulsar, silenciar, link novo).
+- RISCO: quem tiver o link de convite entra, então mande só para quem você chamou. Se o link vazar,
+  troque o código. A moderação é a do protótipo (expulsar, silenciar, trocar código).
 - FATO VERIFICADO (docs da Cloudflare, 13/12/2026): o túnel rápido é para testes, sem garantia de
   ficar no ar, com até 200 requisições simultâneas, e o endereço muda a cada vez.
 

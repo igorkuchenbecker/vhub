@@ -74,7 +74,7 @@ async function enter(query: string, name: string, extra: Partial<Extract<ClientM
 describe("servidor", () => {
   it("mantém a busca opcional e não envia a chave do YouTube ao cliente", async () => {
     const query = "/api/youtube/search?q=Banda%20Teste";
-    expect((await fetch(server.url + query)).status).toBe(503);
+    expect((await fetch(server.url + query)).status).toBe(403);
     const realFetch = globalThis.fetch;
     const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       if (!(input instanceof URL) || input.hostname !== "www.googleapis.com") return realFetch(input, init);
@@ -89,7 +89,21 @@ describe("servidor", () => {
     const configured = await startServer({ port: 0, searchVideos: youtubeSearch("chave-de-teste") });
     try {
       expect((await realFetch(configured.url + "/api/youtube/search?q=a")).status).toBe(400);
-      const response = await realFetch(configured.url + query);
+      // Fora de uma sala não busca: a cota da chave não fica aberta para quem só tem o endereço.
+      expect((await realFetch(configured.url + query)).status).toBe(403);
+      const created = (await (await realFetch(`${configured.url}/api/rooms`, { method: "POST", body: JSON.stringify({ kind: "music" }) })).json()) as { code: string; roomId: string };
+      const ws = new WebSocket(`${configured.url.replace("http", "ws")}/ws?code=${created.code}`);
+      const welcome = new Promise<Extract<ServerMessage, { type: "welcome" }>>((r) => ws.on("message", (d) => {
+        const m = JSON.parse(d.toString()) as ServerMessage;
+        if (m.type === "welcome") r(m);
+      }));
+      await new Promise((r) => ws.once("open", r));
+      ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "Ana", color: "#123456", species: "crow", accessory: "none" } }));
+      const { you } = await welcome;
+      const seat = `&room=${created.roomId}&member=${you.memberId}`;
+      expect((await realFetch(`${configured.url}${query}${seat}&key=errada`)).status).toBe(403);
+      const response = await realFetch(`${configured.url}${query}${seat}&key=${you.resumeKey}`);
+      ws.close();
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ results: [
         { id: "dQw4w9WgXcQ", title: "Banda Teste · Clipe", channel: "Banda Teste" },
@@ -217,7 +231,7 @@ describe("modo público (túnel)", () => {
       for (const evil of ["/../segredo.txt", "/%2e%2e/segredo.txt", "/..%2fsegredo.txt", "/..%5csegredo.txt"]) {
         expect(await (await fetch(`${pub.url}${evil}`)).text()).not.toContain("não pode sair");
       }
-      expect(await (await fetch(`${pub.url}/api/config`)).json()).toEqual({ twitch: false, spotifyClientId: null });
+      expect(await (await fetch(`${pub.url}/api/config`)).json()).toEqual({ twitch: false, spotifyClientId: null, hostKeyRequired: false });
       expect((await fetch(`${pub.url}/api/nada`)).status).toBe(404);
     } finally {
       await pub.close();
@@ -227,7 +241,7 @@ describe("modo público (túnel)", () => {
   it("informa o Client ID do Spotify (público) quando configurado", async () => {
     const srv = await startServer({ port: 0, spotifyClientId: "0123456789abcdef0123456789abcdef" });
     try {
-      expect(await (await fetch(`${srv.url}/api/config`)).json()).toEqual({ twitch: true, spotifyClientId: "0123456789abcdef0123456789abcdef" });
+      expect(await (await fetch(`${srv.url}/api/config`)).json()).toEqual({ twitch: true, spotifyClientId: "0123456789abcdef0123456789abcdef", hostKeyRequired: false });
       // A rota de volta do login cai na página do app (sem staticDir, só a API responde).
       expect((await fetch(`${srv.url}/api/spotify/callback`)).status).toBe(404);
     } finally {
@@ -267,6 +281,36 @@ describe("modo público (túnel)", () => {
       const roomMsg = (await waitFor((m) => m.type === "room" && Boolean((m as { room?: { live?: unknown } }).room?.live))) as unknown as { room: { live: { provider: string } } };
       expect(roomMsg.room.live.provider).toBe("youtube");
       ok.close();
+    } finally {
+      await pub.close();
+    }
+  });
+
+  it("com chave de anfitrião, só quem a tem cria sala; entrar exige o código de convite", async () => {
+    const pub = await startServer({ port: 0, hostKey: "chave-do-igor" });
+    const post = (body: unknown) => fetch(`${pub.url}/api/rooms`, { method: "POST", body: JSON.stringify(body) });
+    try {
+      expect(await (await fetch(`${pub.url}/api/config`)).json()).toMatchObject({ hostKeyRequired: true });
+      expect((await post({ kind: "music" })).status).toBe(403);
+      expect((await post({ kind: "music", hostKey: "chave-errada" })).status).toBe(403);
+      expect((await post({ kind: "music", hostKey: ["chave-do-igor"] })).status).toBe(403);
+      const res = await post({ kind: "music", hostKey: "chave-do-igor" });
+      expect(res.status).toBe(201);
+      const room = (await res.json()) as { roomId: string; code: string };
+
+      // WebSocket: código errado, ou o id da sala sem vaga anterior, não entra.
+      const tryJoin = (query: string) =>
+        new Promise<ServerMessage[]>((resolve) => {
+          const ws = new WebSocket(`${pub.url.replace("http", "ws")}/ws?${query}`);
+          const inbox: ServerMessage[] = [];
+          ws.on("message", (d) => inbox.push(JSON.parse(d.toString()) as ServerMessage));
+          ws.on("open", () => ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "X", color: "#123456", species: "crow", accessory: "none" } })));
+          ws.on("close", () => resolve(inbox));
+          setTimeout(() => ws.close(), 500);
+        });
+      expect((await tryJoin("code=codigo-errado"))[0]).toMatchObject({ type: "error", message: "sala não encontrada" });
+      expect((await tryJoin(`room=${room.roomId}`))[0]).toMatchObject({ type: "error", message: "link expirado" });
+      expect((await tryJoin(`code=${room.code}`))[0]).toMatchObject({ type: "welcome" });
     } finally {
       await pub.close();
     }

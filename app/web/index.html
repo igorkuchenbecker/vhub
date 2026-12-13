@@ -13,12 +13,22 @@
   <main id="home" class="center" hidden>
     <section class="card hero">
       <h1><span class="logo">vhub</span></h1>
-      <p>Uma sala com personagens para ouvir música ou assistir lives com outras pessoas. Sem cadastro: crie a sala e mande o link.</p>
+      <p>Uma sala com personagens para ouvir música ou assistir lives com outras pessoas. Sem cadastro: crie a sala e mande o convite.</p>
+      <label id="host-key-row" hidden>Chave de anfitrião
+        <input id="host-key" autocomplete="off" spellcheck="false" aria-describedby="host-key-help">
+      </label>
+      <p id="host-key-help" class="muted small" hidden>Só quem abriu o servidor cria salas. A chave aparece no terminal do <code>npm run public</code>.</p>
       <div class="row">
         <button id="create-music" class="primary">Criar sala de música</button>
         <button id="create-live" class="primary alt">Criar sala de live</button>
       </div>
       <p id="home-error" class="bad" role="alert"></p>
+      <form id="invite-form" class="row">
+        <label class="grow">Recebeu um convite? Cole o link ou o código
+          <input id="invite-input" autocomplete="off" spellcheck="false" required>
+        </label>
+        <button type="submit">Entrar</button>
+      </form>
       <p class="muted small">Protótipo. As salas ficam só na memória do servidor e somem quando ficam vazias.</p>
     </section>
   </main>
@@ -193,9 +203,10 @@
         <section id="people-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-people" hidden>
           <h2>Pessoas · <span id="people-n">0</span></h2>
           <ul id="people" class="plain"></ul>
-          <div id="owner-tools" class="row" hidden>
-            <button id="new-link">Gerar link novo</button>
-            <span class="muted small">O link antigo para de funcionar; quem já está na sala continua.</span>
+          <div id="owner-tools" hidden>
+            <p>Código de convite: <code id="invite-code"></code></p>
+            <p class="muted small">Só entra quem tem o código (ele vai junto no link). Se ele vazou, troque: o código e o link antigos param de funcionar e quem já está na sala continua.</p>
+            <div class="row"><button id="new-link">Trocar código</button></div>
           </div>
         </section>
       

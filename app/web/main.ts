@@ -18,12 +18,33 @@ function show(view: "home" | "gate" | "fatal" | "app"): void {
 
 
 // ---------- início ----------
+// No modo público o servidor pede a chave de anfitrião (impressa no terminal) para criar salas.
+const hostKeyInput = $<HTMLInputElement>("host-key");
+const fromUrl = new URLSearchParams(location.search).get("chave");
+if (fromUrl) {
+  store.setHostKey(fromUrl.trim());
+  history.replaceState(null, "", location.pathname); // a chave não fica na barra de endereço
+}
+hostKeyInput.value = store.hostKey() ?? "";
+void fetch("/api/config")
+  .then((r) => r.json() as Promise<{ hostKeyRequired?: boolean }>)
+  .then((cfg) => {
+    $("host-key-row").hidden = $("host-key-help").hidden = !cfg.hostKeyRequired;
+  })
+  .catch(() => {});
+
 async function createRoom(kind: RoomKind): Promise<void> {
   $("home-error").textContent = "";
   try {
-    const res = await fetch("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind }) });
+    const hostKey = hostKeyInput.value.trim();
+    const res = await fetch("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, ...(hostKey ? { hostKey } : {}) }) });
     const body = (await res.json()) as { roomId?: string; code?: string; ownerKey?: string; error?: string };
+    if (res.status === 403) {
+      $("host-key-row").hidden = $("host-key-help").hidden = false;
+      hostKeyInput.focus();
+    }
     if (!res.ok || !body.roomId || !body.code || !body.ownerKey) throw new Error(body.error ?? "falha ao criar a sala");
+    if (hostKey) store.setHostKey(hostKey);
     store.setOwnerKey(body.roomId, body.ownerKey);
     history.pushState(null, "", `/r/${body.code}`);
     void route();
@@ -33,6 +54,19 @@ async function createRoom(kind: RoomKind): Promise<void> {
 }
 $("create-music").onclick = () => void createRoom("music");
 $("create-live").onclick = () => void createRoom("live");
+
+// Convite digitado: aceita o link inteiro (…/r/CODIGO) ou só o código.
+$<HTMLFormElement>("invite-form").onsubmit = (ev) => {
+  ev.preventDefault();
+  const raw = $<HTMLInputElement>("invite-input").value.trim();
+  const code = /\/r\/([A-Za-z0-9_-]{1,32})/.exec(raw)?.[1] ?? (/^[A-Za-z0-9_-]{1,32}$/.test(raw) ? raw : null);
+  if (!code) {
+    $("home-error").textContent = "Isso não parece um convite do vhub. Cole o link inteiro ou só o código.";
+    return;
+  }
+  history.pushState(null, "", `/r/${code}`);
+  void route();
+};
 
 // ---------- escolha de personagem ----------
 function gate(kind: RoomKind): Promise<Profile> {
@@ -109,7 +143,7 @@ async function route(): Promise<void> {
   let info: { roomId: string; kind: RoomKind };
   try {
     const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
-    if (res.status === 404) return fatal("Sala não encontrada. O link pode ter expirado ou a sala ficou vazia e foi apagada.");
+    if (res.status === 404) return fatal("Sala não encontrada. O código de convite pode ter sido trocado pelo dono, ou a sala ficou vazia e foi apagada.");
     if (!res.ok) throw new Error(String(res.status));
     info = (await res.json()) as { roomId: string; kind: RoomKind };
   } catch {

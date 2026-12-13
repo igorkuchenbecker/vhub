@@ -1,9 +1,9 @@
 // Servidor HTTP + WebSocket do vhub.
-//   POST /api/rooms            {kind: "music"|"live"} -> {roomId, code, ownerKey, kind}
+//   POST /api/rooms            {kind: "music"|"live", hostKey?} -> {roomId, code, ownerKey, kind}
 //   GET  /api/rooms/:code      -> {roomId, kind}
 //   GET  /api/catalog          -> faixas locais [{id, title, duration}]
-//   GET  /api/youtube/search    -> vídeos encontrados, se a busca estiver configurada
-//   GET  /api/config           -> {twitch, spotifyClientId} (o que está ligado neste servidor)
+//   GET  /api/youtube/search?q&room&member&key -> vídeos encontrados (só para quem está numa sala)
+//   GET  /api/config           -> {twitch, spotifyClientId, hostKeyRequired} (o que está ligado aqui)
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -16,7 +16,7 @@ import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage, type VideoSea
 import { LOCAL_CATALOG } from "./catalog.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
-import type { LocalTrackInfo, Out, Room } from "./room.ts";
+import { sameSecret, type LocalTrackInfo, type Out, type Room } from "./room.ts";
 
 export interface ServerOptions {
   port?: number;
@@ -38,7 +38,14 @@ export interface ServerOptions {
    * login com PKCE direto no Spotify); o vhub não tem client secret nem vê os tokens de ninguém.
    */
   spotifyClientId?: string;
+  /**
+   * Chave de anfitrião: com ela definida, só cria sala quem a informar (no modo público, quem tem
+   * o endereço do túnel não cria salas nem usa o servidor). Entrar numa sala continua exigindo o
+   * código de convite da sala.
+   */
+  hostKey?: string;
 }
+
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -152,10 +159,14 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       });
       req.on("end", () => {
         let kind: unknown;
+        let hostKey: unknown;
         try {
-          kind = (JSON.parse(body || "{}") as { kind?: unknown }).kind;
+          ({ kind, hostKey } = JSON.parse(body || "{}") as { kind?: unknown; hostKey?: unknown });
         } catch {
           return json(res, 400, { error: "JSON inválido" });
+        }
+        if (opts.hostKey && !sameSecret(hostKey, opts.hostKey)) {
+          return json(res, 403, { error: "chave de anfitrião errada: só quem abriu o servidor cria salas" });
         }
         const created = registry.create(kind, now());
         if (!created) return json(res, 400, { error: "tipo de sala inválido ou limite de salas atingido" });
@@ -175,6 +186,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     if (req.method === "GET" && url.pathname === "/api/youtube/search") {
       const query = url.searchParams.get("q")?.trim() ?? "";
       if (query.length < 2 || query.length > 120) return json(res, 400, { error: "Busque por um título ou artista (2 a 120 caracteres)." });
+      // Só quem está numa sala busca: a cota da chave do YouTube não fica aberta para quem tem o endereço.
+      const seat = { memberId: url.searchParams.get("member") ?? "", key: url.searchParams.get("key") ?? "" };
+      if (!registry.byId(url.searchParams.get("room") ?? "")?.canResume(seat)) return json(res, 403, { error: "Entre numa sala para buscar vídeos." });
       if (!opts.searchVideos) return json(res, 503, { error: "Busca indisponível neste servidor. Você ainda pode adicionar por link ou ID." });
       if (!searchLimit.allow(now())) return json(res, 429, { error: "Muitas buscas agora. Tente novamente em instantes." });
       void opts.searchVideos(query).then(
@@ -184,7 +198,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
-    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null });
+    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null, hostKeyRequired: Boolean(opts.hostKey) });
     if (root && (req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
       void serveStatic(url.pathname, res);
       return;

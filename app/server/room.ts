@@ -1,6 +1,6 @@
 // Regras de uma sala do vhub. Puro: sem rede e sem relógio implícito (o `now` vem de fora),
 // para ser testável. Cada operação devolve as mensagens que o servidor deve enviar.
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   REACTIONS,
   type Action,
@@ -64,6 +64,14 @@ export function newSecret(bytes = 16): string {
   return randomBytes(bytes).toString("base64url");
 }
 
+/** Compara segredos sem vazar, pelo tempo de resposta, quantos caracteres batem. */
+export function sameSecret(given: unknown, expected: string): boolean {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export class Room {
   readonly id: string;
   readonly kind: RoomKind;
@@ -120,12 +128,13 @@ export class Room {
   }
 
   isOwnerKey(key: string | undefined): boolean {
-    return key !== undefined && key === this.ownerKey;
+    return key !== undefined && sameSecret(key, this.ownerKey);
   }
 
   canResume(resume: { memberId: string; key: string } | undefined): boolean {
     if (!resume || this.kicked.has(resume.memberId)) return false;
-    return this.seats.get(resume.memberId)?.resumeKey === resume.key;
+    const seat = this.seats.get(resume.memberId);
+    return seat !== undefined && sameSecret(resume.key, seat.resumeKey);
   }
 
   connectedCount(): number {
