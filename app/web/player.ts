@@ -1,13 +1,17 @@
 // Reprodução sincronizada na sala de música. Cada pessoa toca no próprio navegador:
 // faixas locais num <audio>, vídeos no player oficial do YouTube dentro do telão
-// (visível, sem nada por cima, sem tocar em segundo plano). O servidor só diz o que
-// toca e quando começou; aqui corrigimos o desvio (velocidade no <audio>, salto no YouTube).
+// (visível, sem nada por cima, sem tocar em segundo plano) e faixas do Spotify no Web
+// Playback SDK, na conta Premium de cada pessoa. O servidor só diz o que toca e quando
+// começou; aqui corrigimos o desvio (velocidade no <audio>, salto no YouTube e no Spotify).
 import { expectedPosition } from "../shared/playback.ts";
 import type { Playback } from "../shared/protocol.ts";
+import { spotifyTrackUrl } from "../shared/spotify.ts";
 import { decideCorrection } from "../shared/sync.ts";
 import type { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { addRoomHooks } from "./room-view.ts";
+import { connect as connectSpotify, localhostProblem, spotifyClientId } from "./spotify-auth.ts";
+import { createSpotifyPlayback, type SpotifySituation } from "./spotify-player.ts";
 import { loadYouTube, type YTPlayer } from "./youtube.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -38,6 +42,7 @@ export function startMusicPlayer(conn: RoomConnection): void {
       ourPauseUntil = Date.now() + 500;
       if (!audio.paused) audio.pause();
       if (yt && ytReady && yt.getPlayerState() === 1) yt.pauseVideo();
+      spotify.pause();
       note("Pausado só para você. A sala continua tocando.");
     } else {
       note("");
@@ -46,6 +51,11 @@ export function startMusicPlayer(conn: RoomConnection): void {
   }
   pauseBtn.onclick = () => setSelfPaused(!selfPaused);
   let volume = Number(localStorage.getItem("vhub.volume") ?? 80);
+
+  const spotify = createSpotifyPlayback({ volume, onBlocked: () => setBlocked(true) });
+  spotify.onDrift = (drift, action) => log("spotify", drift, action);
+  // O SDK precisa de um gesto da pessoa para poder tocar som depois (autoplay dos navegadores).
+  addEventListener("pointerdown", () => spotify.activate(), { once: true, capture: true });
 
   const soundBtn = $<HTMLButtonElement>("sound");
   const volumeInput = $<HTMLInputElement>("volume");
@@ -63,12 +73,14 @@ export function startMusicPlayer(conn: RoomConnection): void {
     loadedKey = null;
     void audio.play().catch(() => undefined);
     yt?.playVideo();
+    spotify.unlock();
   };
   volumeInput.oninput = () => {
     volume = Number(volumeInput.value);
     localStorage.setItem("vhub.volume", String(volume));
     audio.volume = volume / 100;
     yt?.setVolume(volume);
+    spotify.setVolume(volume);
   };
   audio.volume = volume / 100;
 
@@ -76,10 +88,11 @@ export function startMusicPlayer(conn: RoomConnection): void {
     if (conn.me()?.status !== s && conn.me()?.status !== "away") conn.act({ type: "status", status: s });
   }
 
-  function showScreen(mode: "idle" | "youtube"): void {
+  function showScreen(mode: "idle" | "youtube" | "spotify"): void {
     $("screen-idle").hidden = mode !== "idle";
     const holder = document.getElementById("yt-holder");
     if (holder) holder.hidden = mode !== "youtube";
+    $("sp-card").hidden = mode !== "spotify";
   }
 
   let ytPromise: Promise<YTPlayer | null> | null = null;
@@ -141,6 +154,7 @@ export function startMusicPlayer(conn: RoomConnection): void {
     ourPauseUntil = Date.now() + 500;
     if (!audio.paused) audio.pause();
     if (yt && ytReady && yt.getPlayerState() === 1) yt.pauseVideo();
+    spotify.pause();
   }
 
   function tick(): void {
@@ -158,13 +172,24 @@ export function startMusicPlayer(conn: RoomConnection): void {
     if (key !== loadedKey) {
       loadedKey = key;
       failedKey = null;
+      shown = "";
       if (selfPaused) setSelfPaused(false); // faixa nova: volta a tocar com a sala
       note("");
       status("listening");
     }
+    if (pb.track.provider === "spotify") renderSpotifyCard(pb);
     if (failedKey === key) return;
     if (selfPaused) return;
-    if (pb.track.provider === "local") {
+    if (pb.track.provider !== "spotify") spotify.pause();
+    if (pb.track.provider === "spotify") {
+      if (!audio.paused) audio.pause();
+      if (yt && ytReady && yt.getPlayerState() === 1) {
+        ourPauseUntil = Date.now() + 500;
+        yt.pauseVideo();
+      }
+      showScreen("spotify");
+      void spotify.tick(pb, expected, key).then((s) => spotifyStatus(s, key));
+    } else if (pb.track.provider === "local") {
       if (yt && ytReady && yt.getPlayerState() === 1) {
         ourPauseUntil = Date.now() + 500;
         yt.pauseVideo();
@@ -227,6 +252,54 @@ export function startMusicPlayer(conn: RoomConnection): void {
     const c = decideCorrection(actual, expected, undefined, false);
     if (c.kind === "seek") p.seekTo(c.to / 1000, true);
     log("youtube", actual - expected, c.kind);
+  }
+
+  // ---------- Spotify: capa e nome no telão, sempre (a política do Spotify exige) ----------
+  const card = $("sp-card");
+  const cardImg = $<HTMLImageElement>("sp-cover");
+  const cardLink = $<HTMLAnchorElement>("sp-open");
+  const cardStatus = $("sp-status");
+  const cardConnect = $<HTMLButtonElement>("sp-connect");
+  let cardKey = "";
+  cardImg.onerror = () => {
+    cardImg.hidden = true;
+  };
+  let shown: SpotifySituation["kind"] | "" = "";
+
+  function renderSpotifyCard(pb: Playback): void {
+    const key = pb.track.id + pb.track.source;
+    if (cardKey === key) return;
+    cardKey = key;
+    $("sp-title").textContent = pb.track.title;
+    $("sp-artist").textContent = pb.track.artist ?? "";
+    cardImg.hidden = !pb.track.image;
+    if (pb.track.image) cardImg.src = pb.track.image;
+    else cardImg.removeAttribute("src");
+    cardLink.href = spotifyTrackUrl(pb.track.source);
+  }
+
+  cardConnect.onclick = async () => {
+    const id = await spotifyClientId();
+    if (id) void connectSpotify(id);
+  };
+
+  function spotifyStatus(s: SpotifySituation, key: string): void {
+    if (loadedKey !== key || conn.room?.playback?.track.provider !== "spotify") return;
+    const lh = localhostProblem();
+    const text: Record<SpotifySituation["kind"], string> = {
+      off: "O Spotify não está ligado neste servidor. Você vê a faixa, mas ela não toca aqui.",
+      login: lh ?? "Esta faixa toca pelo Spotify, na conta de cada pessoa. Conecte uma conta Premium para ouvir junto.",
+      loading: "Preparando o Spotify…",
+      playing: "Tocando na sua conta do Spotify.",
+      problem: s.kind === "problem" ? s.text : "",
+    };
+    cardStatus.textContent = text[s.kind];
+    cardConnect.hidden = s.kind !== "login" || Boolean(lh);
+    card.classList.toggle("ok", s.kind === "playing");
+    if (s.kind === shown) return;
+    shown = s.kind;
+    status(s.kind === "playing" || s.kind === "loading" ? "listening" : "cant-play");
+    note(s.kind === "playing" || s.kind === "loading" ? "" : "Sem Spotify Premium conectado você não ouve esta faixa. Abra no Spotify ou peça para o DJ usar YouTube.");
   }
 
   function log(provider: string, drift: number, action: string): void {

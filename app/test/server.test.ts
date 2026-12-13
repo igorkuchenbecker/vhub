@@ -217,10 +217,21 @@ describe("modo público (túnel)", () => {
       for (const evil of ["/../segredo.txt", "/%2e%2e/segredo.txt", "/..%2fsegredo.txt", "/..%5csegredo.txt"]) {
         expect(await (await fetch(`${pub.url}${evil}`)).text()).not.toContain("não pode sair");
       }
-      expect(await (await fetch(`${pub.url}/api/config`)).json()).toEqual({ twitch: false });
+      expect(await (await fetch(`${pub.url}/api/config`)).json()).toEqual({ twitch: false, spotifyClientId: null });
       expect((await fetch(`${pub.url}/api/nada`)).status).toBe(404);
     } finally {
       await pub.close();
+    }
+  });
+
+  it("informa o Client ID do Spotify (público) quando configurado", async () => {
+    const srv = await startServer({ port: 0, spotifyClientId: "0123456789abcdef0123456789abcdef" });
+    try {
+      expect(await (await fetch(`${srv.url}/api/config`)).json()).toEqual({ twitch: true, spotifyClientId: "0123456789abcdef0123456789abcdef" });
+      // A rota de volta do login cai na página do app (sem staticDir, só a API responde).
+      expect((await fetch(`${srv.url}/api/spotify/callback`)).status).toBe(404);
+    } finally {
+      await srv.close();
     }
   });
 

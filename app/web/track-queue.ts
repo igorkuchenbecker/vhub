@@ -47,7 +47,8 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
       const meta = document.createElement("span");
       meta.className = "muted small";
       const duration = track.durationKnown ? formatDuration(track.duration) : "duração ao tocar";
-      meta.textContent = `${index === 0 ? "Na sua próxima vez · " : ""}${track.provider === "youtube" ? "YouTube · " : ""}${duration}`;
+      const from = track.provider === "youtube" ? "YouTube · " : track.provider === "spotify" ? `Spotify · ${track.artist ? `${track.artist} · ` : ""}` : "";
+      meta.textContent = `${index === 0 ? "Na sua próxima vez · " : ""}${from}${duration}`;
       const actions = document.createElement("div");
       actions.className = "row";
       const remove = button("Remover", () => act({ type: "remove-track", trackId: track.id }), `Remover ${track.title}`);

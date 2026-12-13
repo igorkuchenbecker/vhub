@@ -18,7 +18,7 @@ export type Role = "owner" | "mod" | "member";
 export type Status = "listening" | "away" | "cant-play";
 export type Vote = "woot" | "meh";
 
-export type MusicProvider = "local" | "youtube";
+export type MusicProvider = "local" | "youtube" | "spotify";
 export type LiveProvider = "youtube" | "twitch";
 
 export interface Track {
@@ -28,10 +28,14 @@ export interface Track {
   /** Duração em ms. Para vídeos ainda não tocados é provisória (ver `durationKnown`). */
   duration: number;
   provider: MusicProvider;
-  /** Id da faixa no catálogo local, ou id do vídeo do YouTube. */
+  /** Id da faixa no catálogo local, id do vídeo do YouTube ou id da faixa no Spotify. */
   source: string;
   /** false: duração e título provisórios, até o player do DJ informar os reais (report-meta). */
   durationKnown: boolean;
+  /** Spotify: artistas, para mostrar junto da capa (a política do Spotify exige capa e metadados). */
+  artist?: string;
+  /** Spotify: capa do álbum (só URLs de i.scdn.co). */
+  image?: string;
 }
 
 export interface Playback {
@@ -91,6 +95,8 @@ export interface TrackInput {
   duration?: number;
   provider: MusicProvider;
   source: string;
+  artist?: string;
+  image?: string;
 }
 
 export interface VideoSearchResult {
@@ -104,6 +110,8 @@ export type Action =
   | { type: "leave-djs" }
   | { type: "set-playlist"; tracks: TrackInput[] }
   | { type: "append-track"; track: TrackInput }
+  /** Várias faixas de uma vez (ex.: uma playlist do Spotify). Entra o que couber na lista. */
+  | { type: "append-tracks"; tracks: TrackInput[] }
   | { type: "remove-track" | "prioritize-track"; trackId: string }
   /** Exige baseVersion: dois "pular" simultâneos pulam uma faixa só. */
   | { type: "skip" }

@@ -5,6 +5,7 @@ import { hydrateIcons } from "./icons.ts";
 import { fatal, miniSvg, SPECIES_PT } from "./ui.ts";
 import { startLivePlayer } from "./live-player.ts";
 import { startMusicPlayer } from "./player.ts";
+import { handleCallback, SPOTIFY_CALLBACK_PATH } from "./spotify-auth.ts";
 import { openRoom } from "./room-view.ts";
 import { store } from "./store.ts";
 
@@ -96,6 +97,12 @@ function gate(kind: RoomKind): Promise<Profile> {
 
 // ---------- rotas ----------
 async function route(): Promise<void> {
+  if (location.pathname === SPOTIFY_CALLBACK_PATH) {
+    // Volta do login do Spotify (janelinha ou mesma aba).
+    const problem = await handleCallback();
+    if (problem) fatal(problem);
+    return;
+  }
   const m = /^\/r\/([A-Za-z0-9_-]{1,32})\/?$/.exec(location.pathname);
   if (!m) return show("home");
   const code = m[1]!;

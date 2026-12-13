@@ -6,8 +6,9 @@ do projeto; em caso de dúvida, pergunte ao Igor.
 ## Fase atual
 
 **Implementation (Modo 04)**: protótipo em `app/`, em 4 PRs (regras da sala; cliente e cena;
-reprodução local e YouTube; sala de live com YouTube e Twitch). Sem hospedagem, banco, contas ou
-Spotify; dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetura:
+reprodução local e YouTube; sala de live com YouTube e Twitch), mais o Spotify na conta de cada pessoa
+([ADR 0007](docs/adr/0007-spotify-na-conta-de-cada-pessoa.md)). Sem hospedagem, banco ou contas do vhub;
+dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetura:
 `docs/ARCHITECTURE.md`. Decisões: `docs/adr/`. Os PoCs descartáveis seguem em `poc/` só como referência.
 
 ## Princípios
@@ -36,6 +37,7 @@ Spotify; dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. A
 | 2026-12-12 | Código sob AGPL-3.0-only ([ADR 0005](docs/adr/0005-licenca-agpl.md)). |
 | 2026-12-12 | Modo 04 autorizado: protótipo com sala de música e sala de live; servidor em TypeScript no Node 22. |
 | 2026-12-12 | Abrir para testes por túnel rápido da Cloudflare a partir do PC do Igor (sem conta, temporário), com a Twitch desligada no modo público. |
+| 2026-12-13 | Igor pediu tocar playlists do Spotify, com cada pessoa conectando a própria conta ([ADR 0007](docs/adr/0007-spotify-na-conta-de-cada-pessoa.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
 Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;

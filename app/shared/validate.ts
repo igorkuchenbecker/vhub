@@ -22,6 +22,10 @@ const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 /** Logins da Twitch: letras, números e "_", até 25 caracteres. */
 const TWITCH_LOGIN = /^[A-Za-z0-9_]{1,25}$/;
 const LOCAL_ID = /^[a-z0-9-]{1,40}$/;
+/** Ids do Spotify são base62 com 22 caracteres. */
+export const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
+/** Capas vêm do CDN de imagens do Spotify; nada de URL arbitrária na tela dos outros. */
+const SPOTIFY_IMAGE = /^https:\/\/i\.scdn\.co\/image\/[A-Za-z0-9]{16,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 export function cleanProfile(p: unknown): Profile {
@@ -45,6 +49,8 @@ export interface CleanTrack {
   provider: TrackInput["provider"];
   source: string;
   durationKnown: boolean;
+  artist?: string;
+  image?: string;
 }
 
 export function cleanTrackInput(t: unknown, localCatalog: ReadonlyMap<string, { title: string; duration: number }>): CleanTrack | null {
@@ -66,6 +72,17 @@ export function cleanTrackInput(t: unknown, localCatalog: ReadonlyMap<string, { 
     }
     if (!validDuration(o.duration)) return null;
     return { provider: "youtube", source: o.source, title: title || `YouTube ${o.source}`, duration: Math.round(o.duration), durationKnown: true };
+  }
+  if (o.provider === "spotify") {
+    // A Web API sempre informa título e duração: sem eles a faixa não entra.
+    if (!SPOTIFY_ID.test(o.source)) return null;
+    const title = cleanTitle(o.title);
+    if (!title || !validDuration(o.duration)) return null;
+    const clean: CleanTrack = { provider: "spotify", source: o.source, title, duration: Math.round(o.duration), durationKnown: true };
+    const artist = cleanTitle(o.artist);
+    if (artist) clean.artist = artist;
+    if (typeof o.image === "string" && SPOTIFY_IMAGE.test(o.image)) clean.image = o.image;
+    return clean;
   }
   return null;
 }
