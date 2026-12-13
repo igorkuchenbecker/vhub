@@ -9,6 +9,9 @@
   },
   "scripts": {
     "server": "node server/main.ts",
+    "web": "vite",
+    "dev": "npm run server & npm run web",
+    "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

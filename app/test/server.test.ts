@@ -79,6 +79,8 @@ describe("servidor", () => {
     expect(await found.json()).toEqual({ roomId: body.roomId, kind: "music" });
     expect((await fetch(`${server.url}/api/rooms/nao-existe`)).status).toBe(404);
     expect((await createRoom("cinema")).status).toBe(400);
+    const catalog = (await (await fetch(`${server.url}/api/catalog`)).json()) as { id: string }[];
+    expect(catalog.map((t) => t.id)).toEqual(["click-60", "tones-45"]);
   });
 
   it("rodízio de ponta a ponta: o dono entra, outro vê a faixa e o chat", async () => {

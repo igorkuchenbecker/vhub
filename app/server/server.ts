@@ -1,6 +1,7 @@
 // Servidor HTTP + WebSocket do vhub.
 //   POST /api/rooms            {kind: "music"|"live"} -> {roomId, code, ownerKey, kind}
 //   GET  /api/rooms/:code      -> {roomId, kind}
+//   GET  /api/catalog          -> faixas locais [{id, title, duration}]
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -88,6 +89,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const room = registry.byLinkCode(m[1]!);
       if (!room) return json(res, 404, { error: "sala não encontrada" });
       return json(res, 200, { roomId: room.id, kind: room.kind });
+    }
+    if (req.method === "GET" && url.pathname === "/api/catalog") {
+      return json(res, 200, [...(opts.catalog ?? LOCAL_CATALOG)].map(([id, t]) => ({ id, title: t.title, duration: t.duration })));
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
     json(res, 404, { error: "não encontrado" });

@@ -1,0 +1,58 @@
+// Pequenos utilitários de interface compartilhados.
+import type { Accessory, RejectReason, Species } from "../shared/protocol.ts";
+import { createCharacter } from "./characters.ts";
+
+export const NS = "http://www.w3.org/2000/svg";
+
+export const SPECIES_PT: Record<Species, string> = {
+  octopus: "polvo",
+  cat: "gato",
+  skull: "caveira",
+  mushroom: "cogumelo",
+  crow: "corvo",
+  kid: "pessoa",
+};
+
+export const REJECT_PT: Record<RejectReason, string> = {
+  duplicate: "",
+  stale: "Outra pessoa mudou a sala ao mesmo tempo. Tente de novo.",
+  invalid: "Não deu para fazer isso agora.",
+  forbidden: "Só a moderação pode fazer isso.",
+  "rate-limited": "Calma! Muitas ações seguidas; espere um pouco.",
+  muted: "Você foi silenciado nesta sala.",
+  "wrong-room-kind": "Isso não existe neste tipo de sala.",
+};
+
+export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64): SVGSVGElement {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "-32 -70 64 76");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(createCharacter(species, color, acc));
+  return svg;
+}
+
+export function button(label: string, onClick: () => void, aria?: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  if (aria) b.setAttribute("aria-label", aria);
+  b.onclick = onClick;
+  return b;
+}
+
+export function formatDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** Mostra um erro definitivo no lugar da sala. */
+export function fatal(text: string): void {
+  for (const v of ["home", "gate", "app"]) document.getElementById(v)!.hidden = true;
+  document.getElementById("fatal-text")!.textContent = text;
+  document.getElementById("fatal")!.hidden = false;
+}

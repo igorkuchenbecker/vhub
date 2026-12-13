@@ -10,12 +10,23 @@ Requer Node 22.18 ou mais novo.
 ```sh
 cd app
 npm install
-npm run server      # servidor em http://127.0.0.1:8787 (WebSocket em /ws)
+npm run dev         # servidor (8787) + cliente; abra http://localhost:5173
 npm test            # testes unitários e de integração
 npm run typecheck
 ```
 
-O cliente (cena, chat, players) chega nos próximos PRs.
+Na página inicial, crie uma sala de música ou de live e mande o link `/r/CODIGO`. Para ver como
+outra pessoa, abra o link numa janela anônima (cada aba é uma pessoa).
+
+Teste de fumaça no navegador (Playwright instalado à parte, não é dependência):
+
+```sh
+npm run dev &
+PLAYWRIGHT_MODULE=/caminho/do/playwright/index.mjs node measure/smoke.mjs
+```
+
+Ele cria uma sala, entra com três pessoas, monta a lista, entra na cabine, vota, reage, conversa,
+anda, silencia alguém e recarrega a página para conferir que a pessoa volta com o mesmo lugar.
 
 ## Estrutura
 
@@ -23,6 +34,8 @@ O cliente (cena, chat, players) chega nos próximos PRs.
 | --- | --- |
 | `shared/` | Protocolo, validação, relógio, sincronia e espaço da sala. Usado pelo servidor e pelo navegador. |
 | `server/` | Servidor HTTP + WebSocket, registro de salas em memória, regras da sala (`room.ts`). |
+| `web/` | Cliente: início, escolha de personagem, cena SVG, cabine, painéis e chat. |
+| `measure/` | Scripts de navegador para fumaça e medição (Playwright à parte). |
 | `test/` | Testes com vitest; `server.test.ts` sobe o servidor de verdade. |
 
 ## Regras da sala (resumo)
@@ -40,5 +53,6 @@ O cliente (cena, chat, players) chega nos próximos PRs.
 
 ## Ainda não verificado
 
-- Sem cliente ainda: nada foi testado num navegador neste PR.
+- Navegador testado só no Chromium headless da nuvem; falta Firefox, Safari e celular.
+- Ainda sem som: a reprodução sincronizada chega no PR 3.
 - A duração de vídeos do YouTube vem do cliente (com teto de 2 h); o servidor não consulta o YouTube.
