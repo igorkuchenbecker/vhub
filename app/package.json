@@ -11,7 +11,7 @@
     "gen:audio": "node scripts/gen-audio.ts",
     "server": "node server/main.ts",
     "web": "vite",
-    "dev": "npm run gen:audio && (npm run server & npm run web)",
+    "dev": "node scripts/dev.ts",
     "build": "npm run gen:audio && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
