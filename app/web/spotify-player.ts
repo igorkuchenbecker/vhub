@@ -157,7 +157,15 @@ export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => v
         lastCommand = Date.now();
         return;
       }
-      fail(`O Spotify não conseguiu tocar esta faixa para você (${message || "sem detalhe"}).`, false);
+      // Visto no Zen (12/2026): a EME diz que há Widevine, mas o Spotify recusa a licença
+      // (POST widevine-license → 403) e o SDK só repete "Playback error". Vale para toda faixa.
+      const firefoxLike = /firefox/i.test(navigator.userAgent);
+      fail(
+        firefoxLike
+          ? "O Spotify recusou o DRM deste navegador. Forks do Firefox como o Zen e o LibreWolf não têm a licença do Widevine: use Chrome, Edge ou o Firefox oficial."
+          : `O Spotify não conseguiu tocar esta faixa para você (${message || "sem detalhe"}).`,
+        firefoxLike,
+      );
     });
     p.addListener("autoplay_failed", ({ message }) => {
       debug("autoplay_failed", message);
