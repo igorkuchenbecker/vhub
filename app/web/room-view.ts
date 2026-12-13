@@ -10,6 +10,9 @@ const $ = <T extends Element = HTMLElement>(id: string) => document.getElementBy
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STATUS_PT: Record<Status, string> = { listening: "ouvindo", away: "caiu, voltando", "cant-play": "não consegue tocar" };
 
+const TABS = ["chat", "dj", "live", "people"] as const;
+type Tab = (typeof TABS)[number];
+
 interface Avatar {
   id: string;
   node: SVGGElement;
@@ -277,6 +280,25 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     if (m) li.append(miniSvg(m.species, m.color, m.accessory, 36));
     li.append(box);
     appendLog(li);
+    markUnread();
+  }
+
+  function selectTab(tab: Tab): void {
+    for (const t of TABS) {
+      const on = t === tab;
+      $(`tab-${t}`).setAttribute("aria-selected", String(on));
+      $(t === "chat" ? "chat-panel" : `${t}-panel`).hidden = !on;
+    }
+    if (tab === "chat") $("tab-chat").querySelector(".badge")?.remove();
+  }
+
+  function markUnread(): void {
+    const tab = $("tab-chat");
+    if (tab.getAttribute("aria-selected") === "true" || tab.querySelector(".badge")) return;
+    const dot = document.createElement("span");
+    dot.className = "badge";
+    dot.setAttribute("aria-label", "mensagens novas");
+    tab.append(dot);
   }
 
   function systemLine(text: string): void {
@@ -415,11 +437,10 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("skip").onclick = () => conn.act({ type: "skip" });
   $("new-link").onclick = () => conn.act({ type: "new-link" });
   $("screen-cta-btn").onclick = () => {
-    const panel = $<HTMLDetailsElement>(kind === "live" ? "live-panel" : "dj-panel");
-    panel.open = true;
-    panel.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
-    $<HTMLElement>(kind === "live" ? "live-input" : "catalog").focus({ preventScroll: true });
+    selectTab(kind === "live" ? "live" : "dj");
+    $<HTMLElement>(kind === "live" ? "live-input" : "catalog").focus();
   };
+  for (const t of TABS) $(`tab-${t}`).onclick = () => selectTab(t);
   $("share").onclick = async () => {
     const link = `${location.origin}/r/${conn.code}`;
     try {
