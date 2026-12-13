@@ -1,6 +1,6 @@
 # ADR 0006: Salas para assistir lives (Twitch, Kick, YouTube)
 
-- Status: PROPOSTA (pedido do Igor em 2026-12-12; formato ainda não aprovado)
+- Status: DECISÃO APROVADA pelo Igor em 2026-12-12, ao autorizar o Modo 04 (sala de live com YouTube e Twitch; Kick fora)
 - Data: 2026-12-12
 
 ## Contexto
@@ -33,7 +33,11 @@ cima; personagens e chat ficam ao redor dele.
 
 - RISCO: a cláusula da Kick sobre sites cujo "primary purpose" é compartilhar conteúdo é ambígua
   para um site de assistir junto. Recomendação: perguntar à Kick antes de lançar o adaptador Kick.
-- PENDÊNCIA: ler o Twitch Developer Agreement completo antes de lançar o adaptador Twitch.
+- PENDÊNCIA: ler o Twitch Developer Agreement completo antes de lançar o adaptador Twitch. Tentativa em
+  2026-12-13: a página oficial (legal.twitch.com/legal/developer-agreement) só carrega o texto via
+  JavaScript e a ferramenta de leitura não obteve o conteúdo. O protótipo usa só o embed oficial por
+  iframe, roda localmente e não é publicado; antes de qualquer hospedagem pública, alguém precisa ler o
+  acordo no navegador.
 - PENDÊNCIA: o domínio de produção precisa estar no `parent` da Twitch; ambiente local exige HTTPS.
 - HIPÓTESE: diferenças de latência entre pessoas (segundos) podem estragar reações a momentos da
   live; medir em teste.

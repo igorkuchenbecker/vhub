@@ -87,5 +87,26 @@ await ana.reload();
 await ana.waitForFunction(() => window.__vhub?.connected);
 const anaBack = await ana.evaluate(() => ({ id: window.__vhub.memberId, dj: window.__vhub.room.playback?.djId }));
 
-console.log(JSON.stringify({ checks, ytListed, sameIdentityAfterReload: anaBack.id === anaId, stillDj: anaBack.dj === anaId, errors }, null, 2));
+// Sala de live: dona põe um canal da Twitch; outra pessoa vê o player oficial no telão
+const liveOwner = await page(await ctx(), "live-dona");
+await liveOwner.goto(base);
+await liveOwner.click("#create-live");
+await liveOwner.waitForURL(/\/r\//);
+await enter(liveOwner, "Dona", "polvo");
+const viewer = await page(await ctx(), "live-ana");
+await viewer.goto(liveOwner.url());
+await enter(viewer, "Ana", "gato");
+const viewerSeesTools = await viewer.evaluate(() => !document.getElementById("live-tools").hidden);
+await liveOwner.selectOption("#live-provider", "twitch");
+await liveOwner.fill("#live-input", "https://www.twitch.tv/Canal_Teste");
+await liveOwner.press("#live-input", "Enter");
+await viewer.waitForSelector("#live-frame");
+const live = await viewer.evaluate(() => {
+  const f = document.getElementById("live-frame");
+  const r = f.getBoundingClientRect();
+  return { src: f.src, width: Math.round(r.width), height: Math.round(r.height), title: document.getElementById("now-title").textContent };
+});
+await viewer.screenshot({ path: `${outDir}/sala-live.png` });
+
+console.log(JSON.stringify({ live, viewerSeesTools, checks, ytListed, sameIdentityAfterReload: anaBack.id === anaId, stillDj: anaBack.dj === anaId, errors }, null, 2));
 await browser.close();
