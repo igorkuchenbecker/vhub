@@ -86,7 +86,9 @@ function gate(kind: RoomKind): Promise<Profile> {
         b.type = "button";
         b.setAttribute("aria-pressed", String(s === pick.species));
         b.setAttribute("aria-label", SPECIES_PT[s]);
-        b.append(miniSvg(s, pick.color));
+        const svg = miniSvg(s, pick.color);
+        if (s === pick.species) svg.classList.add("walking"); // o escolhido anda no lugar
+        b.append(svg);
         b.onclick = () => {
           pick.species = s;
           render();

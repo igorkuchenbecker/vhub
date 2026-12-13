@@ -165,4 +165,5 @@ export function buildScene(svg: SVGSVGElement): void {
   el("g", { id: "marks" }, svg);
   el("g", { id: "crowd" }, svg);
   el("rect", { x: FLOOR_X0, y: 0, width: FLOOR_X1 - FLOOR_X0, height: H, fill: "url(#g-vignette)", "pointer-events": "none" }, svg);
+  el("g", { id: "bubbles", "pointer-events": "none", "aria-hidden": "true" }, svg);
 }

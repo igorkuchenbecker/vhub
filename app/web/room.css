@@ -15,7 +15,7 @@ button.primary.alt { background: linear-gradient(180deg, #ff9a9a, var(--coral));
 .gate-card { width: min(520px, 100%); display: grid; gap: 12px; }
 .gate-card label { display: grid; gap: 4px; }
 fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-.species { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.species { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .species button { padding: 4px; }
 .species button[aria-pressed="true"], .swatch[aria-pressed="true"] { outline: 3px solid var(--neon); }
 .species svg { width: 100%; height: 64px; }
@@ -105,12 +105,38 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .away { opacity: .45; }
 .char .bob { transform-box: fill-box; transform-origin: 50% 100%; animation: breathe 2.6s ease-in-out infinite; }
 .dancing .bob { animation: bob .5s ease-in-out infinite alternate; }
-.walking .bob { animation: hop .28s ease-in-out infinite alternate; }
+/* Andar: o corpo gingando e quicando a cada passo, as pernas alternando, orelhas e rabo balançando. */
+.char .leg, .char .ear, .char .tail, .char .arm { transform-box: fill-box; }
+.char .leg { transform-origin: 50% 0; }
+.char .ear { transform-origin: 50% 100%; }
+.char .tail { transform-origin: 0 100%; }
+.char .arm { transform-origin: 50% 0; }
+.walking .bob { animation: walk .52s ease-in-out infinite; }
+.walking .leg-l { animation: step .52s ease-in-out infinite; }
+.walking .leg-r { animation: step .52s ease-in-out -.26s infinite; }
+.walking .ear-l, .walking .arm { animation: flop .26s ease-in-out infinite alternate; }
+.walking .ear-r { animation: flop .26s ease-in-out -.13s infinite alternate; }
+.walking .tail { animation: wag .26s ease-in-out infinite alternate; }
+@keyframes walk {
+  0%, 100% { transform: translateY(0) rotate(-4deg); scale: 1.04 .96; }
+  25%, 75% { transform: translateY(-5px) rotate(0deg); scale: .98 1.03; }
+  50% { transform: translateY(0) rotate(4deg); scale: 1.04 .96; }
+}
+@keyframes step { 0%, 100% { rotate: 24deg; } 50% { rotate: -24deg; } }
+@keyframes flop { from { rotate: -8deg; } to { rotate: 10deg; } }
+@keyframes wag { from { rotate: -12deg; } to { rotate: 12deg; } }
 .meh .bob { animation: none; transform: translateY(3px) rotate(-5deg); filter: saturate(.45); }
 #dj-slot .bob { animation: bob .5s ease-in-out infinite alternate; }
 @keyframes breathe { 0%, 100% { scale: 1 1; } 50% { scale: 1.015 .985; } }
 @keyframes bob { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-6px) rotate(3deg); } }
 @keyframes hop { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+/* Balão de fala com o que a pessoa escreveu no chat. */
+.speech-box { fill: #fbf8ff; stroke: #16122b; stroke-width: 2; }
+.speech.me .speech-box { stroke: #b88a12; }
+.speech-text { font: 600 11px system-ui, "Segoe UI", sans-serif; fill: #16122b; }
+.speech > g { transform-box: fill-box; transform-origin: 50% 100%; animation: pop .22s cubic-bezier(.3, 1.5, .5, 1) both; }
+.speech.leaving { opacity: 0; transition: opacity .35s ease-out; }
+@keyframes pop { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
 .reaction { font-size: 22px; animation: rise 2.5s ease-out forwards; }
 @keyframes rise { from { transform: translateY(0) scale(.6); opacity: 0; } 12% { transform: translateY(-6px) scale(1.1); opacity: 1; } to { transform: translateY(-46px) scale(1); opacity: 0; } }
 

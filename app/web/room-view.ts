@@ -6,6 +6,7 @@ import { RoomConnection } from "./connection.ts";
 import { buildScene, createSofa } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
+import { wrapBubble } from "./speech.ts";
 import { button, fatal, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -27,6 +28,19 @@ interface Avatar {
   facing: 1 | -1;
 }
 
+/** Balão de fala acima de um personagem. */
+interface Bubble {
+  node: SVGGElement;
+  /** Corpo do balão (sem a ponta), deslocado para não sair da cena. */
+  box: SVGGElement;
+  width: number;
+  height: number;
+  shift: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** Distância (sem escala) entre os pés e a ponta do balão: acima das orelhas e dos fones. */
+const BUBBLE_LIFT = 80;
 /** Hooks para os PRs seguintes (player de música e de live) reagirem à sala. */
 export interface RoomHooks {
   onRoomChange?(conn: RoomConnection): void;
@@ -38,6 +52,7 @@ export function addRoomHooks(h: RoomHooks): void {
 
 export function openRoom(roomId: string, code: string, kind: RoomKind, profile: Profile): RoomConnection {
   const avatars = new Map<string, Avatar>();
+  const bubbles = new Map<string, Bubble>();
   let djShown: string | null | undefined;
   let needSort = true;
 
@@ -346,6 +361,99 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     setTimeout(() => t.remove(), 2500);
   }
 
+  /** O que a pessoa escreveu sobe num balão acima do personagem por alguns segundos. */
+  function showBubble(memberId: string, text: string): void {
+    const old = bubbles.get(memberId);
+    if (old) {
+      clearTimeout(old.timer);
+      old.node.remove();
+    }
+    const lines = wrapBubble(text);
+    if (!lines.length) return;
+    const lineH = 14;
+    const width = Math.max(34, Math.max(...lines.map((l) => [...l].length)) * 6.4 + 18);
+    const height = lines.length * lineH + 10;
+    const node = document.createElementNS(NS, "g") as SVGGElement;
+    node.setAttribute("class", memberId === conn.memberId ? "speech me" : "speech");
+    const pop = document.createElementNS(NS, "g");
+    node.append(pop);
+    const box = document.createElementNS(NS, "g") as SVGGElement;
+    const rect = document.createElementNS(NS, "rect");
+    rect.setAttribute("class", "speech-box");
+    rect.setAttribute("x", String(-width / 2));
+    rect.setAttribute("y", String(-BUBBLE_LIFT - height));
+    rect.setAttribute("width", String(width));
+    rect.setAttribute("height", String(height));
+    rect.setAttribute("rx", "9");
+    box.append(rect);
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("class", "speech-text");
+    t.setAttribute("text-anchor", "middle");
+    lines.forEach((line, i) => {
+      const span = document.createElementNS(NS, "tspan");
+      span.setAttribute("x", "0");
+      span.setAttribute("y", String(-BUBBLE_LIFT - height + 17 + i * lineH));
+      span.textContent = line; // sempre texto, nunca HTML
+      t.append(span);
+    });
+    box.append(t);
+    // Ponta apontando para a cabeça; desenhada por cima da borda do balão para emendar.
+    const tail = document.createElementNS(NS, "path");
+    tail.setAttribute("class", "speech-box");
+    tail.setAttribute("d", `M -6 ${-BUBBLE_LIFT - 1} L 0 ${-BUBBLE_LIFT + 8} L 6 ${-BUBBLE_LIFT - 1}`);
+    const cover = document.createElementNS(NS, "path");
+    cover.setAttribute("d", `M -5 ${-BUBBLE_LIFT - 2.2} h 10 v 2.4 h -10 Z`);
+    cover.setAttribute("fill", "#fbf8ff");
+    pop.append(box, tail, cover);
+    $<SVGGElement>("bubbles").append(node); // o mais recente fica por cima
+    // Tempo de leitura: mais texto, mais tempo (entre 4 e 9 segundos).
+    const ms = Math.min(9000, Math.max(4000, 2500 + [...text].length * 70));
+    const b: Bubble = {
+      node,
+      box,
+      width,
+      height,
+      shift: 0,
+      timer: setTimeout(() => {
+        node.classList.add("leaving");
+        b.timer = setTimeout(() => {
+          node.remove();
+          if (bubbles.get(memberId) === b) bubbles.delete(memberId);
+        }, 400);
+      }, reducedMotion ? ms + 2000 : ms),
+    };
+    bubbles.set(memberId, b);
+    placeBubble(memberId);
+  }
+
+  /** Põe o balão sobre o personagem (na pista ou na cabine) sem deixá-lo sair pelas bordas da cena. */
+  function placeBubble(id: string): void {
+    const b = bubbles.get(id);
+    if (!b) return;
+    let x: number, y: number, scale: number;
+    const a = avatars.get(id);
+    if (conn.room?.playback?.djId === id) [x, y, scale] = [480, 98, 1.25];
+    else if (a && conn.members.has(id)) [x, y, scale] = [a.x, a.y, 1.25 + 0.55 * (a.y / DEFAULT_BOUNDS.height)];
+    else {
+      clearTimeout(b.timer);
+      b.node.remove();
+      bubbles.delete(id);
+      return;
+    }
+    const half = (b.width / 2) * scale;
+    const cx = Math.min(Math.max(x, half + 4), DEFAULT_BOUNDS.width - half - 4);
+    const shift = Math.round(((cx - x) / scale) * 10) / 10;
+    if (shift !== b.shift) {
+      b.shift = shift;
+      b.box.setAttribute("transform", shift ? `translate(${shift} 0)` : "");
+    }
+    // Perto do topo, o balão desce o necessário para continuar inteiro na tela.
+    const top = y - (BUBBLE_LIFT + b.height) * scale;
+    const dy = top < 4 ? 4 - top : 0;
+    const tr = `translate(${x.toFixed(1)} ${(y + dy).toFixed(1)}) scale(${scale.toFixed(3)})`;
+    if (b.node.getAttribute("transform") !== tr) b.node.setAttribute("transform", tr);
+  }
+
   function onMessage(msg: ServerMessage): void {
     onQueueMessage?.(msg);
     onSpotifyMessage?.(msg);
@@ -362,6 +470,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         break;
       case "chat":
         chatLine(conn.members.get(msg.memberId), msg.text);
+        showBubble(msg.memberId, msg.text);
         return;
       case "react":
         showReaction(msg.memberId, msg.emoji);
@@ -437,6 +546,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       ].join(" ").trim();
       if (a.node.getAttribute("class") !== cls) a.node.setAttribute("class", cls);
     }
+    for (const id of bubbles.keys()) placeBubble(id);
     if (reorder || needSort) {
       needSort = false;
       // Quem está mais embaixo na tela é desenhado por cima; o sofá entra na mesma ordem.
