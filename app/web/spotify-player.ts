@@ -13,6 +13,13 @@ import { loadSpotifySdk, statePosition, type SpotifyPlayer, type SpotifyState } 
  */
 const POLICY: SyncPolicy = { ...DEFAULT_POLICY, noRateSeekThreshold: 400 };
 const SEEK_COOLDOWN = 2000;
+/** Erros de reprodução tolerados por faixa antes de desistir (o SDK costuma falhar na 1ª carga). */
+const MAX_PLAYBACK_RETRIES = 2;
+
+/** Diagnóstico: tudo de estranho do Spotify vai para o console com este prefixo. */
+function debug(...args: unknown[]): void {
+  console.warn("[vhub spotify]", ...args);
+}
 
 export type SpotifySituation =
   /** Servidor sem SPOTIFY_CLIENT_ID. */
@@ -51,7 +58,13 @@ export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => v
   let lastCommand = 0;
   /** Quantas vezes o vhub retomou a conta nesta faixa (no máximo uma: não brigar com outro aparelho). */
   let retakes = 0;
+  /** Erros de reprodução nesta faixa (playback_error do SDK ou falha do pedido de tocar). */
+  let playbackErrors = 0;
+  /** Quando o aparelho "vhub" ficou pronto: logo depois disso o Spotify às vezes ainda não o conhece. */
+  let readyAt = 0;
   let busy = false;
+  /** Última faixa da sala vista aqui (zera as contagens só quando a faixa muda de verdade). */
+  let lastKey: string | null = null;
   let playing = false;
 
   function reset(): void {
@@ -89,30 +102,65 @@ export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => v
       },
     });
     p.addListener("ready", ({ device_id }) => {
+      debug("ready", device_id);
       deviceId = device_id;
+      readyAt = Date.now();
     });
-    p.addListener("not_ready", () => {
+    p.addListener("not_ready", ({ device_id }) => {
+      debug("not_ready", device_id);
       deviceId = null;
       startedKey = null;
     });
-    p.addListener("account_error", () => fail("Tocar pelo vhub exige Spotify Premium. Sem Premium, você ainda vê a faixa e pode abri-la no Spotify."));
-    p.addListener("authentication_error", () => {
+    p.addListener("account_error", ({ message }) => {
+      debug("account_error", message);
+      fail("Tocar pelo vhub exige Spotify Premium. Sem Premium, você ainda vê a faixa e pode abri-la no Spotify.");
+    });
+    p.addListener("authentication_error", ({ message }) => {
+      debug("authentication_error", message);
       disconnect();
       fail("O Spotify recusou o login deste player. Conecte de novo.");
     });
-    p.addListener("initialization_error", () => fail("Este navegador não consegue tocar o Spotify (falta suporte a mídia protegida)."));
-    p.addListener("playback_error", () => fail("O Spotify não conseguiu tocar esta faixa para você.", false));
-    p.addListener("autoplay_failed", () => opts.onBlocked());
+    p.addListener("initialization_error", ({ message }) => {
+      debug("initialization_error", message);
+      fail(`Este navegador não consegue tocar o Spotify (falta suporte a mídia protegida). Detalhe: ${message}`);
+    });
+    p.addListener("playback_error", ({ message }) => {
+      debug("playback_error", message, { tentativas: playbackErrors, faixa: startedKey });
+      // "no list was loaded": o SDK reclama de um comando antes de haver faixa. Inofensivo.
+      if (/no list was loaded/i.test(message)) return;
+      if (++playbackErrors <= MAX_PLAYBACK_RETRIES) {
+        // Tenta de novo: o próximo tick manda tocar outra vez, depois da pausa entre comandos.
+        startedKey = null;
+        lastCommand = Date.now();
+        return;
+      }
+      fail(`O Spotify não conseguiu tocar esta faixa para você (${message || "sem detalhe"}).`, false);
+    });
+    p.addListener("autoplay_failed", ({ message }) => {
+      debug("autoplay_failed", message);
+      opts.onBlocked();
+    });
     player = p;
     if (!(await p.connect())) fail("O player do Spotify não conectou. Recarregue a página e tente de novo.");
   }
 
   async function play(pb: Playback, expected: number): Promise<void> {
     lastCommand = Date.now();
-    await spotifyApi(`/me/player/play?device_id=${encodeURIComponent(deviceId!)}`, {
-      method: "PUT",
-      body: JSON.stringify({ uris: [`spotify:track:${pb.track.source}`], position_ms: Math.max(0, Math.round(expected)) }),
-    });
+    try {
+      await spotifyApi(`/me/player/play?device_id=${encodeURIComponent(deviceId!)}`, {
+        method: "PUT",
+        body: JSON.stringify({ uris: [`spotify:track:${pb.track.source}`], position_ms: Math.max(0, Math.round(expected)) }),
+      });
+    } catch (err) {
+      const status = err instanceof SpotifyApiError ? err.status : 0;
+      debug("PUT /me/player/play falhou", status, (err as Error).message);
+      // Logo depois do "ready" o Spotify às vezes responde 404/502 (aparelho ainda desconhecido).
+      if ((status === 404 || status >= 500 || status === 0) && ++playbackErrors <= MAX_PLAYBACK_RETRIES) {
+        startedKey = null;
+        return;
+      }
+      throw err;
+    }
     playing = true;
   }
 
@@ -125,8 +173,15 @@ export function createSpotifyPlayback(opts: { volume: number; onBlocked: () => v
   async function sync(pb: Playback, expected: number, key: string): Promise<void> {
     if (!player || !deviceId) return;
     if (startedKey !== key) {
+      // Novo aparelho: dá um segundo para o Spotify registrá-lo; depois de erro, espera a pausa.
+      if (lastKey !== key) {
+        lastKey = key;
+        retakes = 0;
+        playbackErrors = 0;
+      }
+      if (Date.now() - readyAt < 1000) return;
+      if (playbackErrors > 0 && Date.now() - lastCommand < SEEK_COOLDOWN) return;
       startedKey = key;
-      retakes = 0;
       await play(pb, expected);
       return;
     }

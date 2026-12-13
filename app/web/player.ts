@@ -299,7 +299,14 @@ export function startMusicPlayer(conn: RoomConnection): void {
     if (s.kind === shown) return;
     shown = s.kind;
     status(s.kind === "playing" || s.kind === "loading" ? "listening" : "cant-play");
-    note(s.kind === "playing" || s.kind === "loading" ? "" : "Sem Spotify Premium conectado você não ouve esta faixa. Abra no Spotify ou peça para o DJ usar YouTube.");
+    const notes: Record<SpotifySituation["kind"], string> = {
+      off: "",
+      login: "Sem uma conta Spotify Premium conectada você não ouve esta faixa. Abra no Spotify ou peça para o DJ usar YouTube.",
+      loading: "",
+      playing: "",
+      problem: "O Spotify falhou só para você; a sala continua. Abra a faixa no Spotify ou peça para o DJ usar YouTube.",
+    };
+    note(notes[s.kind]);
   }
 
   function log(provider: string, drift: number, action: string): void {
