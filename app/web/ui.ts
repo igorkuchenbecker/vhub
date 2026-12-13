@@ -11,6 +11,14 @@ export const SPECIES_PT: Record<Species, string> = {
   mushroom: "cogumelo",
   crow: "corvo",
   kid: "pessoa",
+  frog: "sapo",
+  chicken: "galinha",
+  panda: "panda",
+  bear: "urso",
+  shark: "tubarão",
+  bunny: "coelho",
+  fox: "raposa",
+  penguin: "pinguim",
 };
 
 export const REJECT_PT: Record<RejectReason, string> = {
@@ -26,7 +34,7 @@ export const REJECT_PT: Record<RejectReason, string> = {
 
 export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "-32 -70 64 76");
+  svg.setAttribute("viewBox", "-34 -78 68 84"); // cabe orelha de coelho e barbatana de tubarão
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");

@@ -6,7 +6,10 @@ export const PROTOCOL_VERSION = 1;
 export const ROOM_KINDS = ["music", "live"] as const;
 export type RoomKind = (typeof ROOM_KINDS)[number];
 
-export const SPECIES = ["octopus", "cat", "skull", "mushroom", "crow", "kid"] as const;
+export const SPECIES = [
+  "octopus", "cat", "skull", "mushroom", "crow", "kid",
+  "frog", "chicken", "panda", "bear", "shark", "bunny", "fox", "penguin",
+] as const;
 export type Species = (typeof SPECIES)[number];
 export const ACCESSORIES = ["none", "beanie", "cap", "goggles"] as const;
 export type Accessory = (typeof ACCESSORIES)[number];
