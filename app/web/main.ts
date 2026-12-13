@@ -1,6 +1,7 @@
 // Entrada do cliente: início (criar sala), escolha de personagem e sala. Rotas: "/" e "/r/CODIGO".
 import { ACCESSORIES, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
 import { cleanProfile } from "../shared/validate.ts";
+import { hydrateIcons } from "./icons.ts";
 import { fatal, miniSvg, SPECIES_PT } from "./ui.ts";
 import { startLivePlayer } from "./live-player.ts";
 import { startMusicPlayer } from "./player.ts";
@@ -117,4 +118,5 @@ async function route(): Promise<void> {
 }
 
 addEventListener("popstate", () => location.reload());
+hydrateIcons();
 void route();
