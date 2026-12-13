@@ -5,7 +5,8 @@ aceitação e riscos estão na proposta do Modo 04; produto e arquitetura em `..
 
 ## Rodar
 
-Requer Node 22.18 ou mais novo.
+Requer Node 22.18 ou mais novo. No Windows, se o PowerShell recusar `npm` ("execução de scripts foi
+desabilitada"), use `npm.cmd` no lugar de `npm`.
 
 ```sh
 cd app
