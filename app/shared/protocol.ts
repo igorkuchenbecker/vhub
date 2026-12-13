@@ -93,10 +93,18 @@ export interface TrackInput {
   source: string;
 }
 
+export interface VideoSearchResult {
+  id: string;
+  title: string;
+  channel: string;
+}
+
 export type Action =
   | { type: "join-djs" }
   | { type: "leave-djs" }
   | { type: "set-playlist"; tracks: TrackInput[] }
+  | { type: "append-track"; track: TrackInput }
+  | { type: "remove-track" | "prioritize-track"; trackId: string }
   /** Exige baseVersion: dois "pular" simultâneos pulam uma faixa só. */
   | { type: "skip" }
   /** Só o DJ da vez: duração e título reais do vídeo, lidos do player oficial. */

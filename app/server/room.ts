@@ -207,7 +207,7 @@ export class Room {
     const pb = this.playback;
     if (pb && now >= pb.startedAt + pb.track.duration) {
       this.finishCurrent(true);
-      this.startNext(pb.startedAt + pb.track.duration);
+      this.startNext(pb.startedAt + pb.track.duration, out);
       out.push(this.roomOut());
     }
     return out;
@@ -251,13 +251,24 @@ export class Room {
           tracks.push({ id: randomUUID().slice(0, 8), ...clean });
         }
         seat.playlist = tracks;
-        const out: Out[] = [{ to: memberId, msg: { type: "playlist", tracks: [...tracks] } }];
-        if (tracks.length === 0 && this.djQueue.includes(memberId)) {
-          this.djQueue = this.djQueue.filter((id) => id !== memberId);
-          this.version++;
-          out.push(this.roomOut());
-        }
-        return { out, disconnect: [] };
+        return { out: this.playlistChanged(seat), disconnect: [] };
+      }
+      case "append-track": {
+        if (!music) return reject("wrong-room-kind");
+        if (seat.playlist.length >= MAX_PLAYLIST) return reject("invalid");
+        const track = cleanTrackInput(action.track, this.catalog);
+        if (!track) return reject("invalid");
+        seat.playlist.push({ id: randomUUID().slice(0, 8), ...track });
+        return { out: this.playlistChanged(seat), disconnect: [] };
+      }
+      case "remove-track":
+      case "prioritize-track": {
+        if (!music) return reject("wrong-room-kind");
+        const index = seat.playlist.findIndex((track) => track.id === action.trackId);
+        if (index < 0) return reject("invalid");
+        const [track] = seat.playlist.splice(index, 1);
+        if (action.type === "prioritize-track" && track) seat.playlist.unshift(track);
+        return { out: this.playlistChanged(seat), disconnect: [] };
       }
       case "join-djs": {
         if (!music) return reject("wrong-room-kind");
@@ -266,19 +277,19 @@ export class Room {
         if (this.djQueue.length >= MAX_DJS) return reject("invalid");
         this.djQueue.push(memberId);
         this.version++;
-        if (!this.playback) this.startNext(now);
-        return { out: [this.roomOut()], disconnect: [] };
+        const out: Out[] = [];
+        if (!this.playback) this.startNext(now, out);
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
       }
-      case "leave-djs": {
-        if (!music) return reject("wrong-room-kind");
-        if (!this.leaveBooth(memberId, now)) return reject("invalid");
-        return { out: [this.roomOut()], disconnect: [] };
-      }
+      case "leave-djs":
       case "remove-dj": {
         if (!music) return reject("wrong-room-kind");
-        if (!isMod) return reject("forbidden");
-        if (!this.leaveBooth(action.memberId, now)) return reject("invalid");
-        return { out: [this.roomOut()], disconnect: [] };
+        if (action.type === "remove-dj" && !isMod) return reject("forbidden");
+        const out: Out[] = [];
+        if (!this.leaveBooth(action.type === "remove-dj" ? action.memberId : memberId, now, out)) return reject("invalid");
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
       }
       case "skip": {
         if (!music) return reject("wrong-room-kind");
@@ -286,8 +297,10 @@ export class Room {
         if (this.playback.djId !== memberId && !isMod) return reject("forbidden");
         if (baseVersion !== this.version) return reject("stale");
         this.finishCurrent(true);
-        this.startNext(now);
-        return { out: [this.roomOut()], disconnect: [] };
+        const out: Out[] = [];
+        this.startNext(now, out);
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
       }
       case "report-meta": {
         if (!music) return reject("wrong-room-kind");
@@ -389,6 +402,20 @@ export class Room {
 
   // ---------- internos ----------
 
+  private playlistOut(seat: Seat): Out {
+    return { to: seat.member.id, msg: { type: "playlist", tracks: [...seat.playlist] } };
+  }
+
+  private playlistChanged(seat: Seat): Out[] {
+    const out = [this.playlistOut(seat)];
+    if (seat.playlist.length === 0 && this.djQueue.includes(seat.member.id)) {
+      this.djQueue = this.djQueue.filter((id) => id !== seat.member.id);
+      this.version++;
+      out.push(this.roomOut());
+    }
+    return out;
+  }
+
   private canModerate(me: Member, target: Member): boolean {
     if (me.id === target.id || target.role === "owner") return false;
     if (me.role === "owner") return true;
@@ -396,10 +423,10 @@ export class Room {
   }
 
   /** Tira alguém da cabine ou da fila de DJs. Se estiver tocando, a faixa acaba agora. */
-  private leaveBooth(memberId: string, now: number): boolean {
+  private leaveBooth(memberId: string, now: number, out: Out[]): boolean {
     if (this.playback?.djId === memberId) {
       this.finishCurrent(false);
-      this.startNext(now);
+      this.startNext(now, out);
       return true;
     }
     if (!this.djQueue.includes(memberId)) return false;
@@ -418,7 +445,7 @@ export class Room {
   }
 
   /** Rodízio: o primeiro DJ da fila toca a primeira faixa da própria lista, que vai para o fim dela. */
-  private startNext(at: number): void {
+  private startNext(at: number, out: Out[]): void {
     this.votes = { woot: new Set(), meh: new Set() };
     while (this.djQueue.length > 0) {
       const djId = this.djQueue.shift()!;
@@ -426,6 +453,7 @@ export class Room {
       const track = seat?.playlist.shift();
       if (!seat || !track) continue; // sem faixas: sai da fila
       seat.playlist.push(track);
+      out.push(this.playlistOut(seat));
       this.playback = { track, djId, startedAt: at };
       this.version++;
       return;
@@ -438,10 +466,11 @@ export class Room {
     if (!s) return [];
     const wasPlaying = this.playback?.djId === memberId;
     const inQueue = this.djQueue.includes(memberId);
-    if (wasPlaying || inQueue) this.leaveBooth(memberId, now);
+    const out: Out[] = [];
+    if (wasPlaying || inQueue) this.leaveBooth(memberId, now, out);
     this.seats.delete(memberId);
     const hadVote = this.votes.woot.delete(memberId) || this.votes.meh.delete(memberId);
-    const out: Out[] = [{ to: null, msg: { type: "member-left", memberId } }];
+    out.push({ to: null, msg: { type: "member-left", memberId } });
     if (wasPlaying || inQueue || hadVote) out.push(this.roomOut());
     return out;
   }

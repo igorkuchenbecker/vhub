@@ -2,6 +2,7 @@
 //   POST /api/rooms            {kind: "music"|"live"} -> {roomId, code, ownerKey, kind}
 //   GET  /api/rooms/:code      -> {roomId, kind}
 //   GET  /api/catalog          -> faixas locais [{id, title, duration}]
+//   GET  /api/youtube/search    -> vídeos encontrados, se a busca estiver configurada
 //   GET  /api/config           -> {twitch} (o que está ligado neste servidor)
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
@@ -11,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve as resolvePath, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage } from "../shared/protocol.ts";
+import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage, type VideoSearchResult } from "../shared/protocol.ts";
 import { LOCAL_CATALOG } from "./catalog.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
@@ -25,6 +26,7 @@ export interface ServerOptions {
   /** Origens aceitas no WebSocket (ex.: https://vhub.example). Vazio = todas (desenvolvimento). */
   allowedOrigins?: string[];
   tickMs?: number;
+  searchVideos?: (query: string) => Promise<VideoSearchResult[]>;
   /** Pasta do site pronto (`npm run build` gera `dist/`). Sem ela, só API e WebSocket. */
   staticDir?: string;
   /** Desliga a Twitch nas salas de live (pendência: ler o Twitch Developer Agreement). */
@@ -76,6 +78,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   /** Sockets por sala e por membro. */
   const sockets = new Map<string, Map<string, WebSocket>>();
   const createLimits = new Map<string, RateLimiter>();
+  const searchLimit = new RateLimiter(12, 60_000);
 
   function deliver(room: Room, out: Out[]): void {
     const conns = sockets.get(room.id);
@@ -163,6 +166,17 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     }
     if (req.method === "GET" && url.pathname === "/api/catalog") {
       return json(res, 200, [...(opts.catalog ?? LOCAL_CATALOG)].map(([id, t]) => ({ id, title: t.title, duration: t.duration })));
+    }
+    if (req.method === "GET" && url.pathname === "/api/youtube/search") {
+      const query = url.searchParams.get("q")?.trim() ?? "";
+      if (query.length < 2 || query.length > 120) return json(res, 400, { error: "Busque por um título ou artista (2 a 120 caracteres)." });
+      if (!opts.searchVideos) return json(res, 503, { error: "Busca indisponível neste servidor. Você ainda pode adicionar por link ou ID." });
+      if (!searchLimit.allow(now())) return json(res, 429, { error: "Muitas buscas agora. Tente novamente em instantes." });
+      void opts.searchVideos(query).then(
+        (results) => json(res, 200, { results }),
+        () => json(res, 502, { error: "O YouTube não respondeu à busca. Tente novamente ou adicione por link." }),
+      );
+      return;
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
     if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch });

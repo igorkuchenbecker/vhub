@@ -4,8 +4,8 @@ import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../share
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { buildScene, createSofa } from "./scene-art.ts";
-import { parseVideoId } from "./youtube.ts";
-import { button, fatal, formatDuration, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
+import { mountTrackQueue } from "./track-queue.ts";
+import { button, fatal, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -39,7 +39,6 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const avatars = new Map<string, Avatar>();
   let djShown: string | null | undefined;
   let needSort = true;
-  let catalog: { id: string; title: string; duration: number }[] = [];
 
   const conn = new RoomConnection(roomId, code, profile, {
     onMessage,
@@ -48,6 +47,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     },
     onFatal: fatal,
   });
+  const onQueueMessage = kind === "music" ? mountTrackQueue(conn) : undefined;
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
@@ -217,18 +217,6 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("dj-join").title = conn.playlist.length === 0 ? "Adicione faixas à sua lista primeiro" : "";
     $("skip").hidden = !(r?.playback && (r.playback.djId === me || conn.isMod()));
 
-    // Minha lista
-    $("my-list").replaceChildren(
-      ...conn.playlist.map((t, i) => {
-        const li = document.createElement("li");
-        li.textContent = `${t.provider === "youtube" ? "▶ " : ""}${t.title} (${t.durationKnown ? formatDuration(t.duration) : "duração ao tocar"})`;
-        li.append(
-          button("remover", () => sendPlaylist(conn.playlist.filter((_, j) => j !== i)), `remover ${t.title}`),
-        );
-        return li;
-      }),
-    );
-
     // Pessoas
     const people = [...conn.members.values()];
     $("people-n").textContent = String(people.length);
@@ -356,6 +344,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
 
   function onMessage(msg: ServerMessage): void {
+    onQueueMessage?.(msg);
     switch (msg.type) {
       case "welcome":
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");
@@ -472,14 +461,6 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     setTimeout(() => mark.remove(), 700);
   }
 
-  function sendPlaylist(tracks: { title?: string; duration?: number; durationKnown?: boolean; provider: "local" | "youtube"; source: string }[]): void {
-    // Duração provisória não volta ao servidor como se fosse real.
-    conn.act({
-      type: "set-playlist",
-      tracks: tracks.map((t) => ({ provider: t.provider, source: t.source, ...(t.title ? { title: t.title } : {}), ...(t.durationKnown !== false && t.duration ? { duration: t.duration } : {}) })),
-    });
-  }
-
   const scene = sceneSvg;
   scene.addEventListener("click", (ev) => {
     const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
@@ -513,7 +494,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("new-link").onclick = () => conn.act({ type: "new-link" });
   $("screen-cta-btn").onclick = () => {
     selectTab(kind === "live" ? "live" : "dj");
-    $<HTMLElement>(kind === "live" ? "live-input" : "catalog").focus();
+    $<HTMLElement>(kind === "live" ? "live-input" : "yt-query").focus();
   };
   for (const t of TABS) $(`tab-${t}`).onclick = () => selectTab(t);
   $("share").onclick = async () => {
@@ -525,32 +506,10 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       systemLine(`Link da sala: ${link}`);
     }
   };
-  $("add-track").onclick = () => {
-    const t = catalog.find((x) => x.id === $<HTMLSelectElement>("catalog").value);
-    if (t) sendPlaylist([...conn.playlist, { provider: "local", source: t.id }]);
-  };
-  $<HTMLFormElement>("yt-form").onsubmit = (ev) => {
-    ev.preventDefault();
-    const input = $<HTMLInputElement>("yt-input");
-    const id = parseVideoId(input.value);
-    if (!id) return systemLine("Não reconheci esse link do YouTube.");
-    sendPlaylist([...conn.playlist, { provider: "youtube", source: id }]);
-    input.value = "";
-  };
   // Status: aba escondida conta como ausente.
   document.addEventListener("visibilitychange", () => {
     if (conn.connected) conn.act({ type: "status", status: document.hidden ? "away" : "listening" });
   });
-
-  if (kind === "music") {
-    void fetch("/api/catalog")
-      .then((r) => r.json() as Promise<typeof catalog>)
-      .then((list) => {
-        catalog = list;
-        $<HTMLSelectElement>("catalog").replaceChildren(...list.map((t) => new Option(`${t.title} (${formatDuration(t.duration)})`, t.id)));
-      })
-      .catch(() => systemLine("Não deu para carregar o catálogo de faixas."));
-  }
 
   conn.connect();
   requestAnimationFrame(frame);
