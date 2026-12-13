@@ -37,7 +37,8 @@ Spotify; dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. A
 | 2026-12-12 | Modo 04 autorizado: protótipo com sala de música e sala de live; servidor em TypeScript no Node 22. |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
-Agreement antes do PR da sala de live; rodada local do Igor (YouTube e Twitch não abrem na nuvem).
+Agreement antes de qualquer hospedagem pública (o texto não carregou para o agente); rodada local do
+Igor (YouTube e Twitch não abrem na nuvem).
 
 ## Como trabalhar aqui
 

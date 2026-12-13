@@ -92,6 +92,11 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 #people .tag { font-size: 11px; color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 0 5px; }
 .small { font-size: 12px; margin: 6px 0 0; }
 .app.live .music-only { display: none; }
+.app:not(.live) .live-only { display: none; }
+/* Twitch: player com no mínimo 400×300 (regra do embed). */
+.screen.twitch { width: clamp(min(533px, 100%), 60%, 800px); min-height: 300px; }
+#live-input { flex: 1; min-width: 200px; }
+#live-clear { margin-top: 8px; }
 
 .chat { border-left: 2px solid var(--line); display: grid; min-width: 0; overflow: hidden; grid-template-rows: 1fr auto; min-height: 0; background: rgba(13, 16, 48, .6); }
 .chat-log { list-style: none; margin: 0; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -118,3 +123,4 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .volume input { width: 90px; padding: 0; }
 .player-note { margin: 0; text-align: center; color: var(--gold); min-height: 1.2em; font-size: 14px; }
 #yt-input { flex: 1; min-width: 180px; }
+.app.live #booth { display: none; }

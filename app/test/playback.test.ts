@@ -23,3 +23,23 @@ describe("links do YouTube", () => {
     expect(parseVideoId("não é link")).toBeNull();
   });
 });
+
+import { embedUrl, parseLiveInput, parseTwitchChannel } from "../web/live.ts";
+
+describe("lives", () => {
+  it("entende canais e links da Twitch", () => {
+    expect(parseTwitchChannel("Canal_Legal")).toBe("canal_legal");
+    expect(parseTwitchChannel("https://www.twitch.tv/Canal_Legal/videos")).toBe("canal_legal");
+    expect(parseTwitchChannel("https://kick.com/canal")).toBeNull();
+    expect(parseTwitchChannel("nome com espaço")).toBeNull();
+    expect(parseLiveInput("youtube", "https://www.youtube.com/live/dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");
+  });
+
+  it("monta o player oficial com o parent da Twitch", () => {
+    const url = new URL(embedUrl({ provider: "twitch", channel: "canal", setBy: "a" }, "vhub.example"));
+    expect(url.origin).toBe("https://player.twitch.tv");
+    expect(url.searchParams.get("channel")).toBe("canal");
+    expect(url.searchParams.get("parent")).toBe("vhub.example");
+    expect(embedUrl({ provider: "youtube", channel: "dQw4w9WgXcQ", setBy: "a" }, "x")).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?/);
+  });
+});

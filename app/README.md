@@ -70,9 +70,23 @@ PLAYWRIGHT_MODULE=/caminho/do/playwright/index.mjs node measure/sync.mjs http://
 - **Limites**: chat 5 mensagens a cada 5 s (500 caracteres), reações 10 a cada 10 s, movimento 10 por
   segundo, 50 pessoas por sala, 500 salas por servidor. Tudo em memória: reiniciar apaga as salas.
 
+## Sala de live
+
+- A moderação escolhe o que vai no telão: canal da Twitch (login ou link `twitch.tv/...`) ou live do
+  YouTube (link ou id). O servidor só guarda o canal; cada pessoa vê no player oficial, com o atraso do
+  próprio player. Não há sincronia de posição (Twitch e YouTube não expõem a posição ao vivo).
+- Twitch: o player recebe `parent` com o domínio da página e fica com no mínimo 400×300. Em telas com
+  menos de 533 px de largura o mínimo não cabe.
+- YouTube: embed oficial em modo de privacidade (`youtube-nocookie.com`).
+- Kick fica de fora até a resposta da Kick sobre os termos (ADR 0006).
+
 ## Ainda não verificado
 
 - Navegador testado só no Chromium headless da nuvem; falta Firefox, Safari e celular.
 - YouTube não abre na nuvem onde o protótipo foi testado: o caminho de falha foi verificado (aviso e
   "não consegue tocar"), mas tocar um vídeo de verdade e a meta de 250 ms ficam para a rodada local.
+- Lives da Twitch e do YouTube também não abrem na nuvem: só foi verificado que o player oficial entra
+  no telão com a URL e o tamanho certos. HIPÓTESE: a Twitch aceita `parent=localhost` em http; se não
+  aceitar, o teste local precisa de HTTPS.
+- Twitch Developer Agreement não lido por inteiro (a página não carregou para o agente).
 - A duração de vídeos do YouTube vem do cliente (com teto de 2 h); o servidor não consulta o YouTube.

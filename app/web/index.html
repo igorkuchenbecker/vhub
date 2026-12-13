@@ -136,6 +136,21 @@
           </form>
           <p class="muted small">Vídeos tocam no player oficial do YouTube, no telão. A duração aparece quando o vídeo tocar pela primeira vez.</p>
         </details>
+        <details id="live-panel" class="panel live-only" open>
+          <summary>Telão</summary>
+          <div id="live-tools" hidden>
+            <form id="live-form" class="row">
+              <select id="live-provider" aria-label="Plataforma">
+                <option value="twitch">Twitch</option>
+                <option value="youtube">YouTube</option>
+              </select>
+              <input id="live-input" placeholder="Canal da Twitch ou link da live do YouTube" aria-label="Canal ou link" autocomplete="off">
+              <button type="submit">Pôr no telão</button>
+            </form>
+            <button id="live-clear" hidden>Tirar do telão</button>
+          </div>
+          <p class="muted small">Só a moderação troca a live. Kick ainda não está disponível.</p>
+        </details>
         <details id="people-panel" class="panel">
           <summary>Pessoas · <span id="people-n">0</span></summary>
           <ul id="people" class="plain"></ul>
