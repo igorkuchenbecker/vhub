@@ -60,6 +60,11 @@ No modo público:
 
 ## Reprodução
 
+- Na aba Cabine, adicione faixas do catálogo local ou vídeos do YouTube. Use **Pôr no topo** para
+  escolher a faixa que vai tocar na sua próxima vez como DJ.
+- Para buscar por título ou artista na própria sala, habilite a YouTube Data API v3 e configure
+  `YOUTUBE_API_KEY` no ambiente do servidor antes de iniciá-lo. A chave só é enviada pelo servidor a
+  `www.googleapis.com`. A adição por link ou ID e o catálogo local funcionam sem a chave.
 - Cada pessoa toca no próprio navegador; o servidor só diz o que toca e quando começou.
 - Faixas locais tocam num `<audio>` com correção por velocidade (até ±5%) e salto acima de 200 ms.
 - Vídeos tocam no player oficial do YouTube, no telão, visível e sem nada por cima. Sem controle de

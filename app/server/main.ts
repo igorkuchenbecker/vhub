@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { startServer } from "./server.ts";
+import { youtubeSearch } from "./youtube-search.ts";
 
 const isPublic = process.argv.includes("--public");
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
@@ -13,11 +14,13 @@ if (isPublic && !existsSync(dist)) {
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const youtubeKey = process.env.YOUTUBE_API_KEY?.trim();
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
   allowedOrigins,
   ...(isPublic ? { staticDir: dist, disableTwitch: true, behindTunnel: true } : {}),
+  ...(youtubeKey ? { searchVideos: youtubeSearch(youtubeKey) } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 if (isPublic) {

@@ -121,17 +121,25 @@
             <button id="dj-leave" hidden>Sair da cabine</button>
             <button id="skip" hidden>Pular faixa</button>
           </div>
-          <h2>Sua lista</h2>
+          <h2>Suas próximas faixas <span id="track-count"></span></h2>
+          <p id="queue-empty" class="muted small">Adicione faixas para entrar na fila de DJs.</p>
           <ol id="my-list" class="plain-ol"></ol>
-          <div class="row">
-            <select id="catalog" aria-label="Faixa do catálogo"></select>
-            <button id="add-track">Adicionar à lista</button>
-          </div>
-          <form id="yt-form" class="row">
-            <input id="yt-input" placeholder="Link ou id de vídeo do YouTube" aria-label="Link do YouTube" autocomplete="off">
+          <p id="queue-status" class="muted small" role="status"></p>
+          <h2>Adicionar à lista</h2>
+          <form id="yt-search-form" class="track-form" role="search" aria-label="Buscar no YouTube">
+            <input id="yt-query" type="search" placeholder="Título ou artista" aria-label="Título ou artista no YouTube" minlength="2" maxlength="120" required>
+            <button type="submit">Buscar no YouTube</button>
+          </form>
+          <p id="yt-search-status" class="muted small" role="status"></p>
+          <ul id="yt-results" class="plain" aria-label="Resultados do YouTube"></ul>
+          <form id="yt-form" class="track-form">
+            <input id="yt-input" placeholder="Link ou ID do YouTube" aria-label="Link ou ID do YouTube" autocomplete="off" required>
             <button type="submit">Adicionar vídeo</button>
           </form>
-          <p class="muted small">Vídeos tocam no player oficial do YouTube, no telão. A duração aparece quando o vídeo tocar pela primeira vez.</p>
+          <div class="row">
+            <select id="catalog" aria-label="Faixa do catálogo"></select>
+            <button id="add-track">Adicionar faixa local</button>
+          </div>
         </section>
         <section id="live-panel" class="tab-panel live-only" role="tabpanel" aria-labelledby="tab-live" hidden>
           <h2>Telão</h2>

@@ -1,8 +1,9 @@
 // Integração: servidor real em processo, clientes WebSocket de verdade.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { startServer, type RunningServer } from "../server/server.ts";
+import { youtubeSearch } from "../server/youtube-search.ts";
 
 let server: RunningServer;
 beforeEach(async () => {
@@ -71,6 +72,34 @@ async function enter(query: string, name: string, extra: Partial<Extract<ClientM
 }
 
 describe("servidor", () => {
+  it("mantém a busca opcional e não envia a chave do YouTube ao cliente", async () => {
+    const query = "/api/youtube/search?q=Banda%20Teste";
+    expect((await fetch(server.url + query)).status).toBe(503);
+    const realFetch = globalThis.fetch;
+    const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!(input instanceof URL) || input.hostname !== "www.googleapis.com") return realFetch(input, init);
+      expect(input.searchParams.get("q")).toBe("Banda Teste");
+      expect(input.searchParams.get("videoEmbeddable")).toBe("true");
+      expect(new Headers(init?.headers).get("X-Goog-Api-Key")).toBe("chave-de-teste");
+      return Response.json({ items: [
+        { id: { videoId: "dQw4w9WgXcQ" }, snippet: { title: "Banda Teste · Clipe", channelTitle: "Banda Teste" } },
+        { id: { videoId: "aqz-KE-bpKQ" }, snippet: { title: "Ao vivo", liveBroadcastContent: "live" } },
+      ] });
+    });
+    const configured = await startServer({ port: 0, searchVideos: youtubeSearch("chave-de-teste") });
+    try {
+      expect((await realFetch(configured.url + "/api/youtube/search?q=a")).status).toBe(400);
+      const response = await realFetch(configured.url + query);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ results: [
+        { id: "dQw4w9WgXcQ", title: "Banda Teste · Clipe", channel: "Banda Teste" },
+      ] });
+    } finally {
+      upstream.mockRestore();
+      await configured.close();
+    }
+  });
+
   it("cria sala, entra pelo link e acha a sala pelo código", async () => {
     const { status, body } = await createRoom("music");
     expect(status).toBe(201);

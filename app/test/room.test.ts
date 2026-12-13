@@ -60,6 +60,26 @@ describe("entrada", () => {
 });
 
 describe("rodízio de DJs", () => {
+  it("mantém a ordem e os ids ao acrescentar, priorizar e girar a lista", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "append-track", track: local("click-60") });
+    act(a, { type: "append-track", track: yt("dQw4w9WgXcQ") });
+    act(a, { type: "append-track", track: local("tones-45") });
+    const [first, video, last] = room.playlist(a);
+    expect(rejected(act(b, { type: "remove-track", trackId: video!.id }).out)).toBe("invalid");
+    act(a, { type: "prioritize-track", trackId: video!.id });
+    expect(room.playlist(a)).toEqual([video, first, last]);
+    const joined = act(a, { type: "join-djs" });
+    expect(room.state().playback?.track).toEqual(video);
+    expect(joined.out).toContainEqual({ to: a, msg: { type: "playlist", tracks: [first, last, video] } });
+    act(a, { type: "remove-track", trackId: first!.id });
+    const next = room.tick(video!.duration);
+    expect(room.state().playback?.track).toEqual(last);
+    expect(next).toContainEqual({ to: a, msg: { type: "playlist", tracks: [video, last] } });
+  });
+
   it("alterna entre DJs, uma faixa por vez, e cada lista gira", () => {
     const { room, join, act } = setup();
     const a = join("Ana");

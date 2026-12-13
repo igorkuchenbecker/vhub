@@ -165,6 +165,26 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
   .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 62dvh) minmax(260px, 1fr); }
   .side { border-left: 0; border-top: 2px solid var(--line); }
 }
+@media (max-width: 560px) {
+  .app:not(.live) {
+    min-height: 680px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(350px, 48dvh) minmax(0, 1fr);
+  }
+  .app:not(.live) .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; }
+  .app:not(.live) .now { flex: 1 1 135px; min-width: 0; overflow-wrap: anywhere; }
+  .app:not(.live) .stage-wrap { padding-inline: 10px; }
+  .app:not(.live) #scene { min-height: 90px; }
+  .app:not(.live) .screen:has(.screen-cta:not([hidden])) { min-height: 110px; width: min(220px, 100%); }
+  .app:not(.live) .screen-cta { gap: 4px; padding: 4px; }
+  .app:not(.live) .screen-cta p { font-size: 14px; }
+  .app:not(.live) .screen-cta button { min-height: 36px; padding: 6px 10px; font-size: 14px; }
+  .booth-controls { flex-wrap: wrap; gap: 6px; }
+  .booth-controls .vote { padding-inline: 12px; }
+  .reacts { gap: 3px; }
+  .reacts button { width: 38px; height: 38px; min-height: 38px; }
+  .track-form input { font-size: 16px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .bob, .screen-idle i, .reaction, .tile, .pool, .beam > g, .neon-strip, .woofer { animation: none !important; }
 }
@@ -175,7 +195,16 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .volume { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .volume input { width: 96px; padding: 0; min-height: 0; accent-color: #ff4fd8; }
 .player-note { margin: 0; text-align: center; color: var(--gold); min-height: 1.2em; font-size: 14px; }
-#yt-input { flex: 1; min-width: 180px; }
+.track-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.track-form input { flex: 1 1 150px; min-width: 0; }
+#my-list:empty, #yt-results:empty { display: none; }
+#queue-status:empty, #yt-search-status:empty { margin: 0; }
+#my-list { max-height: 16rem; overflow-y: auto; padding-right: 4px; }
+#my-list li, #yt-results li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#my-list li > span, #yt-results li > span { display: block; }
+#my-list .row { margin-top: 4px; }
+#my-list li button, #yt-results li button { min-height: 36px; margin: 0; }
+#yt-results li button { margin-top: 4px; }
 .app.live #booth { display: none; }
 .screen-cta { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(5, 6, 26, .72); text-align: center; padding: 16px; }
 .screen-cta p { margin: 0; font-size: 18px; font-weight: 600; }

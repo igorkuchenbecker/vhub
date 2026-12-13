@@ -50,3 +50,18 @@ Igor (YouTube e Twitch não abrem na nuvem).
 - Referências visuais de terceiros (ex.: capturas do plug.dj) são só inspiração e não entram no repositório.
 - Ao final de uma atividade relevante, registre o checkpoint: fase, o que foi feito, testes
   executados, riscos e próximo passo.
+
+## Design
+
+- Use [Impeccable](.agents/skills/impeccable/SKILL.md) em `app/web/` para criticar a interface
+  (`$impeccable critique`) ou revisar acessibilidade e responsividade (`$impeccable audit`).
+  `PRODUCT.md` na raiz aponta para [docs/PRODUCT.md](docs/PRODUCT.md), a referência de visão
+  e direção de arte. Para comportamento implementado, consulte também `app/README.md` e os ADRs.
+  Cópia da versão [4.13.8](https://github.com/pbakaus/impeccable/tree/246123e2cff965b81ae1faafcacd793fb3fea470).
+- Use [Create Game Assets](.agents/skills/create-game-assets/SKILL.md) ao criar famílias de
+  avatares, elementos da pista ou ícones próprios. Verifique silhueta e legibilidade no tamanho
+  em que o asset aparece na sala e registre a licença. Cópia do
+  [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/38c4a0267b7fc7e454a53186992ba30d209f04ac/skills/disciplines/create-game-assets).
+- Para discutir o valor e o risco de chat, reações e moderação, a
+  [Social Satisfaction Matrix](https://github.com/Stanestane/game-design-skills-bundle/tree/1868c5635d1937f599ebc918904533e69a194039/game-design-social-satisfaction-matrix)
+  é uma referência externa sob PolyForm Noncommercial 1.0.0.
