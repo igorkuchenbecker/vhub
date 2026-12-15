@@ -1,13 +1,14 @@
 // A sala na tela: cena com personagens, cabine, votos, reações, painéis e chat.
-import { REACTIONS, ROOM_DJ, type Member, type Playback, type Profile, type RoomKind, type RoomState, type ServerMessage, type Status } from "../shared/protocol.ts";
+import { REACTIONS, ROOM_DJ, type AvatarLook, type Member, type Playback, type Profile, type RoomKind, type RoomState, type ServerMessage, type Status } from "../shared/protocol.ts";
 import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../shared/space.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
+import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { buildScene, createSofa } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { wrapBubble } from "./speech.ts";
-import { button, fatal, miniSvg, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
+import { avatarSvg, button, fatal, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -68,16 +69,19 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const hypeHits: number[] = [];
   let hypeUntil = 0;
   let needSort = true;
+  let profilePanel: ProfilePanel | undefined;
 
   const conn = new RoomConnection(roomId, code, profile, {
     onMessage,
     onConnection(ok) {
       $("conn").textContent = ok ? "" : "Reconectando…";
+      profilePanel?.onConnection(ok);
     },
     onFatal: fatal,
   });
   const onQueueMessage = kind === "music" ? mountTrackQueue(conn) : undefined;
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
+  profilePanel = mountProfilePanel(conn);
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
@@ -102,9 +106,19 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return (id && conn.members.get(id)?.name) || "alguém";
   }
 
+  function memberAvatar(memberId: string | undefined, fallback?: AvatarLook, size = 28): SVGSVGElement | null {
+    const m = memberId ? conn.members.get(memberId) : undefined;
+    const look = m ?? fallback;
+    return look ? avatarSvg(look.species, look.color, look.accessory, size) : null;
+  }
+
   /** "DJ Ana" ou, num pedido da sala, "pedido de Ana". */
   function whoPlays(pb: Playback): string {
-    return pb.request ? `pedido de ${pb.request.byName}` : `DJ ${name(pb.djId)}`;
+    if (pb.request) {
+      const reqName = conn.members.get(pb.request.by)?.name ?? pb.request.byName;
+      return `pedido de ${reqName}`;
+    }
+    return `DJ ${name(pb.djId)}`;
   }
 
   function renderAll(): void {
@@ -160,12 +174,21 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function renderAvatars(): void {
     const crowd = $<SVGGElement>("crowd");
     for (const m of conn.members.values()) {
-      const key = `${m.species}|${m.color}|${m.accessory}|${m.name}`;
+      const isMe = m.id === conn.memberId;
+      const key = `${m.species}|${m.color}|${m.accessory}|${m.name}|${isMe}`;
       let a = avatars.get(m.id);
       if (!a || a.key !== key) {
-        a?.node.remove();
+        const prev = a;
+        prev?.node.remove();
         const node = document.createElementNS(NS, "g") as SVGGElement;
+        if (isMe) {
+          node.setAttribute("data-me", "true");
+          const title = document.createElementNS(NS, "title");
+          title.textContent = "Clique para editar meu perfil";
+          node.append(title);
+        }
         const flip = document.createElementNS(NS, "g") as SVGGElement;
+        if (prev && prev.facing < 0) flip.setAttribute("transform", "scale(-1 1)");
         flip.append(createCharacter(m.species, m.color, m.accessory));
         node.append(flip);
         // Nome numa plaquinha; largura aproximada pelo número de letras (evita medir o texto a cada quadro).
@@ -184,7 +207,16 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         label.setAttribute("text-anchor", "middle");
         label.textContent = m.name; // sempre texto, nunca HTML
         node.append(label);
-        a = { id: m.id, node, flip, key, x: m.x, y: m.y, facing: 1 };
+        a = {
+          id: m.id,
+          node,
+          flip,
+          key,
+          x: prev ? prev.x : m.x,
+          y: prev ? prev.y : m.y,
+          facing: prev ? prev.facing : 1,
+          reaction: prev?.reaction,
+        };
         avatars.set(m.id, a);
         crowd.append(node);
         needSort = true;
@@ -201,17 +233,29 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function renderDj(): void {
     const pb = conn.room?.playback;
     const djId = pb?.djId ?? null;
-    const shown = pb?.request ? `${ROOM_DJ}:${pb.request.byName}` : djId;
+    const dj = djId && djId !== ROOM_DJ ? conn.members.get(djId) : undefined;
+    const isMeDj = Boolean(dj && dj.id === conn.memberId);
+    const reqName = pb?.request ? (conn.members.get(pb.request.by)?.name ?? pb.request.byName) : "";
+    const shown = pb?.request
+      ? `${ROOM_DJ}:${pb.request.by}:${reqName}`
+      : dj
+        ? `${dj.id}|${dj.name}|${dj.species}|${dj.color}|${dj.accessory}|${isMeDj}`
+        : null;
     if (shown === djShown) return;
     djShown = shown;
     const slot = $<SVGGElement>("dj-slot");
     slot.replaceChildren();
-    const dj = djId ? conn.members.get(djId) : undefined;
-    $<SVGTextElement>("dj-name").textContent = pb?.request ? `Pedido de ${pb.request.byName}` : dj ? `DJ ${dj.name}` : "";
+    $<SVGTextElement>("dj-name").textContent = pb?.request ? `Pedido de ${reqName}` : dj ? `DJ ${dj.name}` : "";
     if (dj) {
       const c = createCharacter(dj.species, dj.color, dj.accessory);
       c.setAttribute("transform", "translate(480 98) scale(1.25)"); // atrás da mesa: aparecem cabeça, fones e tronco
       c.classList.add("dancing");
+      if (isMeDj) {
+        c.setAttribute("data-me", "true");
+        const title = document.createElementNS(NS, "title");
+        title.textContent = "Clique para editar meu perfil";
+        c.append(title);
+      }
       slot.append(c);
     }
   }
@@ -238,17 +282,42 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const items: HTMLLIElement[] = [];
     if (r?.playback) {
       const li = document.createElement("li");
-      li.textContent = r.playback.request
-        ? `📣 Pedido de ${r.playback.request.byName}: ${r.playback.track.title}`
-        : `🎧 ${name(r.playback.djId)}: ${r.playback.track.title}`;
+      li.className = "dj-item playing";
+      const badge = document.createElement("span");
+      badge.className = "dj-badge";
+      badge.textContent = "No ar";
+      li.append(badge);
+      const avatar = r.playback.request
+        ? memberAvatar(r.playback.request.by, r.playback.request.byAvatar, 26)
+        : memberAvatar(r.playback.djId, undefined, 26);
+      if (avatar) li.append(avatar);
+      const text = document.createElement("span");
+      text.className = "dj-text";
+      if (r.playback.request) {
+        const reqName = conn.members.get(r.playback.request.by)?.name ?? r.playback.request.byName;
+        text.textContent = `Pedido de ${reqName}: ${r.playback.track.title}`;
+      } else {
+        text.textContent = `${name(r.playback.djId)}: ${r.playback.track.title}`;
+      }
+      li.append(text);
       items.push(li);
     }
-    for (const id of queue) {
+    queue.forEach((id, idx) => {
       const li = document.createElement("li");
-      li.textContent = name(id) + (id === me ? " (você)" : "");
+      li.className = "dj-item";
+      const badge = document.createElement("span");
+      badge.className = "dj-badge";
+      badge.textContent = `#${idx + 1}`;
+      li.append(badge);
+      const avatar = memberAvatar(id, undefined, 26);
+      if (avatar) li.append(avatar);
+      const text = document.createElement("span");
+      text.className = "dj-text";
+      text.textContent = name(id) + (id === me ? " (você)" : "");
+      li.append(text);
       if (conn.isMod() && id !== me) li.append(button("tirar", () => conn.act({ type: "remove-dj", memberId: id }), `tirar ${name(id)} da fila`));
       items.push(li);
-    }
+    });
     $("djq").replaceChildren(...items);
     const inBooth = queue.includes(me ?? "") || r?.playback?.djId === me;
     $("dj-join").hidden = inBooth;
@@ -264,7 +333,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("people").replaceChildren(
       ...people.map((m) => {
         const li = document.createElement("li");
-        li.append(miniSvg(m.species, m.color, m.accessory, 28));
+        li.append(avatarSvg(m.species, m.color, m.accessory, 28));
         const label = document.createElement("span");
         label.textContent = `${m.name}${m.id === me ? " (você)" : ""}`;
         li.append(label);
@@ -320,15 +389,21 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         up.className = "req-vote";
         up.setAttribute("aria-pressed", String(voted));
         up.dataset.requestId = req.id;
+        const avatarSlot = document.createElement("span");
+        avatarSlot.className = "req-avatar";
+        avatarSlot.setAttribute("aria-hidden", "true");
+        const icon = memberAvatar(req.by, req.byAvatar, 28);
+        if (icon) avatarSlot.append(icon);
         const text = document.createElement("div");
         const title = document.createElement("span");
         title.textContent = req.track.title;
         const meta = document.createElement("span");
         meta.className = "muted small";
+        const byName = conn.members.get(req.by)?.name ?? req.byName;
         const from = req.track.provider === "youtube" ? "YouTube" : req.track.provider === "spotify" ? "Spotify" : "faixa local";
-        meta.textContent = `${i === 0 ? "Próximo da sala · " : ""}pedido de ${req.byName}${req.by === me ? " (você)" : ""} · ${from}`;
+        meta.textContent = `${i === 0 ? "Próximo da sala · " : ""}pedido de ${byName}${req.by === me ? " (você)" : ""} · ${from}`;
         text.append(title, meta);
-        li.append(up, text);
+        li.append(up, avatarSlot, text);
         if (req.by === me || conn.isMod()) li.append(button("Retirar", () => conn.act({ type: "remove-request", requestId: req.id }), `Retirar o pedido ${req.track.title}`));
         return li;
       }),
@@ -356,8 +431,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return "na pista";
   }
 
-  function chatLine(m: Member | undefined, text: string): void {
+  function chatLine(memberId: string, m: Member | undefined, text: string): void {
     const li = document.createElement("li");
+    li.dataset.memberId = memberId;
+    const avatarSlot = document.createElement("span");
+    avatarSlot.className = "chat-avatar";
+    avatarSlot.setAttribute("aria-hidden", "true");
+    if (m) avatarSlot.append(avatarSvg(m.species, m.color, m.accessory, 36));
     const who = document.createElement("span");
     who.className = "who";
     who.textContent = m?.name ?? "alguém";
@@ -366,10 +446,18 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     bubble.textContent = text; // XSS: nunca innerHTML com texto de usuário
     const box = document.createElement("div");
     box.append(who, bubble);
-    if (m) li.append(miniSvg(m.species, m.color, m.accessory, 36));
-    li.append(box);
+    li.append(avatarSlot, box);
     appendLog(li);
     markUnread();
+  }
+
+  function refreshChatMember(m: Member): void {
+    for (const li of $("chat-log").querySelectorAll<HTMLLIElement>(`li[data-member-id="${CSS.escape(m.id)}"]`)) {
+      const who = li.querySelector(".who");
+      if (who) who.textContent = m.name;
+      const slot = li.querySelector(".chat-avatar");
+      if (slot) slot.replaceChildren(avatarSvg(m.species, m.color, m.accessory, 36));
+    }
   }
 
   function selectTab(tab: Tab): void {
@@ -558,6 +646,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function onMessage(msg: ServerMessage): void {
     onQueueMessage?.(msg);
     onSpotifyMessage?.(msg);
+    const profileHandled = profilePanel?.onMessage(msg) ?? false;
     switch (msg.type) {
       case "welcome":
         prevVotes = msg.room.votes;
@@ -570,8 +659,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       case "member-left":
         systemLine("Alguém saiu da sala");
         break;
+      case "member":
+        refreshChatMember(msg.member);
+        break;
       case "chat":
-        chatLine(conn.members.get(msg.memberId), msg.text);
+        chatLine(msg.memberId, conn.members.get(msg.memberId), msg.text);
         showBubble(msg.memberId, msg.text);
         return;
       case "react":
@@ -581,6 +673,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       case "pong":
         return;
       case "rejected": {
+        if (profileHandled) return;
         const text = REJECT_PT[msg.reason];
         if (text) systemLine(text);
         return;
@@ -686,6 +779,10 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const scene = sceneSvg;
   scene.addEventListener("click", (ev) => {
+    if ((ev.target as Element | null)?.closest('[data-me="true"]')) {
+      profilePanel?.open();
+      return;
+    }
     const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
     pt.x = ev.clientX;
     pt.y = ev.clientY;

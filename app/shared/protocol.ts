@@ -13,6 +13,24 @@ export const SPECIES = [
 export type Species = (typeof SPECIES)[number];
 export const ACCESSORIES = ["none", "beanie", "cap", "goggles"] as const;
 export type Accessory = (typeof ACCESSORIES)[number];
+export const COLORS = [
+  "#c9a7ff",
+  "#ff7a6b",
+  "#4ef0a0",
+  "#ffd36b",
+  "#6bc7ff",
+  "#ff9bd2",
+  "#ff9f43",
+  "#f1f2ff",
+] as const;
+export type ProfileColor = (typeof COLORS)[number];
+export const DEFAULT_COLOR: ProfileColor = "#4ef0a0";
+
+export interface AvatarLook {
+  color: string;
+  species: Species;
+  accessory: Accessory;
+}
 export const REACTIONS = ["❤️", "🔥", "👏", "🎵", "😂", "👀"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
@@ -49,7 +67,7 @@ export interface Playback {
   /** Quem está na cabine; `ROOM_DJ` quando a faixa é um pedido da sala. */
   djId: string;
   /** Pedido da sala: quem pediu (o nome fica guardado mesmo se a pessoa sair). */
-  request?: { by: string; byName: string; votes: number };
+  request?: { by: string; byName: string; byAvatar?: AvatarLook; votes: number };
   /** Instante (relógio do servidor, ms) em que a posição 0 da faixa "aconteceu". */
   startedAt: number;
 }
@@ -98,6 +116,7 @@ export interface SongRequest {
   track: Track;
   by: string;
   byName: string;
+  byAvatar?: AvatarLook;
   /** Ids de quem votou (quem pediu já entra votando). */
   votes: string[];
   at: number;
@@ -148,6 +167,7 @@ export type Action =
   | { type: "chat"; text: string }
   | { type: "move"; x: number; y: number }
   | { type: "status"; status: Status }
+  | { type: "update-profile"; profile: Profile }
   | { type: "set-live"; provider: LiveProvider; channel: string }
   | { type: "clear-live" }
   // Moderação

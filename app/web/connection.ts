@@ -37,7 +37,7 @@ export class RoomConnection {
   private retry = 0;
   private pingTimer: number | undefined;
   private stopped = false;
-  private readonly profile: Profile;
+  private profile: Profile;
   private readonly events: RoomEvents;
 
   constructor(roomId: string, code: string, profile: Profile, events: RoomEvents) {
@@ -137,6 +137,10 @@ export class RoomConnection {
         this.room = msg.room;
         this.playlist = msg.playlist;
         this.members = new Map(msg.members.map((m) => [m.id, m]));
+        {
+          const me = this.me();
+          if (me) this.profile = { name: me.name, color: me.color, species: me.species, accessory: me.accessory };
+        }
         // Estimativa grosseira até os pings voltarem; depois rajada de 8 e um a cada 2 s.
         if (this.samples.length === 0) this.offset = msg.serverNow - Date.now();
         for (let i = 0; i < 8; i++) setTimeout(() => this.ping(), i * 60);
@@ -157,7 +161,10 @@ export class RoomConnection {
       case "member-joined":
       case "member":
         this.members.set(msg.member.id, msg.member);
-        if (msg.member.id === this.memberId) this.role = msg.member.role;
+        if (msg.member.id === this.memberId) {
+          this.role = msg.member.role;
+          this.profile = { name: msg.member.name, color: msg.member.color, species: msg.member.species, accessory: msg.member.accessory };
+        }
         break;
       case "member-left":
         this.members.delete(msg.memberId);

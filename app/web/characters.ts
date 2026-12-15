@@ -236,6 +236,29 @@ function accessory(g: Element, kind: Accessory, headY: number, color: string): v
   }
 }
 
+export const HEAD_Y: Record<Species, number> = {
+  octopus: -28,
+  cat: -40,
+  skull: -42,
+  mushroom: -40,
+  crow: -40,
+  kid: -40,
+  frog: -38,
+  chicken: -40,
+  panda: -40,
+  bear: -40,
+  shark: -45,
+  bunny: -40,
+  fox: -40,
+  penguin: -41,
+};
+
+/** Recorte quadrado centrado na cabeça e fones/acessórios (exclui pernas e sombra no chão). */
+export function headViewBox(species: Species): string {
+  const hy = HEAD_Y[species] ?? HEAD_Y.kid;
+  return `-28 ${hy - 33} 56 56`;
+}
+
 /** Monta um personagem. Os pés ficam em (0, 0). */
 export function createCharacter(species: Species, color: string, acc: Accessory): SVGGElement {
   const root = el("g", { class: "char" }) as SVGGElement;

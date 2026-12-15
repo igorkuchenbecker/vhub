@@ -67,7 +67,7 @@ async function createRoom(kind: string) {
 async function enter(query: string, name: string, extra: Partial<Extract<ClientMessage, { type: "hello" }>> = {}) {
   const c = new Client(query);
   await c.open();
-  c.send({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name, color: "#123456", species: "crow", accessory: "none" }, ...extra });
+  c.send({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name, color: "#6bc7ff", species: "crow", accessory: "none" }, ...extra });
   return c;
 }
 
@@ -98,7 +98,7 @@ describe("servidor", () => {
         if (m.type === "welcome") r(m);
       }));
       await new Promise((r) => ws.once("open", r));
-      ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "Ana", color: "#123456", species: "crow", accessory: "none" } }));
+      ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "Ana", color: "#6bc7ff", species: "crow", accessory: "none" } }));
       const { you } = await welcome;
       const seat = `&room=${created.roomId}&member=${you.memberId}`;
       expect((await realFetch(`${configured.url}${query}${seat}&key=errada`)).status).toBe(403);
@@ -265,7 +265,7 @@ describe("modo público (túnel)", () => {
       const inbox: ServerMessage[] = [];
       ok.on("message", (d) => inbox.push(JSON.parse(d.toString()) as ServerMessage));
       await new Promise((r) => ok.once("open", r));
-      ok.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, ownerKey: room.ownerKey, profile: { name: "Dona", color: "#123456", species: "crow", accessory: "none" } }));
+      ok.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, ownerKey: room.ownerKey, profile: { name: "Dona", color: "#6bc7ff", species: "crow", accessory: "none" } }));
       const waitFor = async (pred: (m: ServerMessage) => boolean) => {
         for (let i = 0; i < 100; i++) {
           const m = inbox.find(pred);
@@ -304,7 +304,7 @@ describe("modo público (túnel)", () => {
           const ws = new WebSocket(`${pub.url.replace("http", "ws")}/ws?${query}`);
           const inbox: ServerMessage[] = [];
           ws.on("message", (d) => inbox.push(JSON.parse(d.toString()) as ServerMessage));
-          ws.on("open", () => ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "X", color: "#123456", species: "crow", accessory: "none" } })));
+          ws.on("open", () => ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name: "X", color: "#6bc7ff", species: "crow", accessory: "none" } })));
           ws.on("close", () => resolve(inbox));
           setTimeout(() => ws.close(), 500);
         });
@@ -316,3 +316,98 @@ describe("modo público (túnel)", () => {
     }
   });
 });
+
+describe("perfil em tempo real", () => {
+  it("sincroniza atualização de perfil na hora entre os membros e rejeita dados inválidos", async () => {
+    const { body } = await createRoom("music");
+    const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey });
+    await dona.next("welcome");
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const wAna = await ana.next("welcome");
+    await dona.next("member-joined", (m) => m.member.id === wAna.you.memberId);
+
+    ana.send({
+      type: "action",
+      id: "prof-1",
+      action: {
+        type: "update-profile",
+        profile: { name: "Ana Rock", color: "#ff7a6b", species: "fox", accessory: "goggles" },
+      },
+    });
+    const anaUpdated = await ana.next("member", (m) => m.member.id === wAna.you.memberId);
+    const donaSaw = await dona.next("member", (m) => m.member.id === wAna.you.memberId);
+    expect(anaUpdated.member).toMatchObject({ name: "Ana Rock", color: "#ff7a6b", species: "fox", accessory: "goggles" });
+    expect(donaSaw.member).toEqual(anaUpdated.member);
+
+    ana.send({
+      type: "action",
+      id: "prof-bad",
+      action: {
+        type: "update-profile",
+        profile: { name: "Ana", color: "#123456", species: "fox", accessory: "goggles" },
+      },
+    });
+    const rej = await ana.next("rejected", (m) => m.actionId === "prof-bad");
+    expect(rej.reason).toBe("invalid");
+
+    // Garante que nenhuma mudança inválida vazou para outros membros antes de uma ação posterior.
+    ana.send({ type: "action", id: "c1", action: { type: "chat", text: "ok" } });
+    await dona.next("chat", (m) => m.memberId === wAna.you.memberId);
+    expect(dona.inbox.some((m) => m.type === "member" && m.member.id === wAna.you.memberId)).toBe(false);
+  });
+
+  it("limita a frequência de alterações de perfil por pessoa via WebSocket", async () => {
+    const { body } = await createRoom("live");
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const wAna = await ana.next("welcome");
+
+    for (let i = 1; i <= 3; i++) {
+      ana.send({
+        type: "action",
+        id: `p-${i}`,
+        action: {
+          type: "update-profile",
+          profile: { name: `Ana ${i}`, color: "#ffd36b", species: "cat", accessory: "cap" },
+        },
+      });
+      await ana.next("member", (m) => m.member.id === wAna.you.memberId && m.member.name === `Ana ${i}`);
+    }
+
+    ana.send({
+      type: "action",
+      id: "p-4",
+      action: {
+        type: "update-profile",
+        profile: { name: "Ana 4", color: "#ffd36b", species: "cat", accessory: "cap" },
+      },
+    });
+    const rej = await ana.next("rejected", (m) => m.actionId === "p-4");
+    expect(rej.reason).toBe("rate-limited");
+  });
+
+  it("mantém o perfil atualizado ao reconectar com resume e ao reentrar com perfil salvo", async () => {
+    const { body } = await createRoom("music");
+    const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey });
+    await dona.next("welcome");
+
+    const ana = await enter(`code=${body.code}`, "Ana");
+    const wAna = await ana.next("welcome");
+    const updated = { name: "Ana Nova", color: "#ffd36b", species: "bunny" as const, accessory: "beanie" as const };
+    ana.send({ type: "action", id: "u1", action: { type: "update-profile", profile: updated } });
+    await ana.next("member", (m) => m.member.id === wAna.you.memberId);
+
+    ana.ws.close();
+    await dona.next("member", (m) => m.member.id === wAna.you.memberId && m.member.status === "away");
+
+    const resumed = await enter(`room=${body.roomId}`, "Ana Antiga", { resume: { memberId: wAna.you.memberId, key: wAna.you.resumeKey } });
+    const wResumed = await resumed.next("welcome");
+    expect(wResumed.members.find((m) => m.id === wAna.you.memberId)).toMatchObject(updated);
+
+    const savedEnter = new Client(`code=${body.code}`);
+    await savedEnter.open();
+    savedEnter.send({ type: "hello", protocol: PROTOCOL_VERSION, profile: updated });
+    const wSaved = await savedEnter.next("welcome");
+    expect(wSaved.members.find((m) => m.id === wSaved.you.memberId)).toMatchObject(updated);
+  });
+});
+

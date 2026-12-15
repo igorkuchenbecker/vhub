@@ -1,6 +1,6 @@
 // Pequenos utilitários de interface compartilhados.
-import type { Accessory, RejectReason, Species } from "../shared/protocol.ts";
-import { createCharacter } from "./characters.ts";
+import type { Accessory, ProfileColor, RejectReason, Species } from "../shared/protocol.ts";
+import { createCharacter, headViewBox } from "./characters.ts";
 
 export const NS = "http://www.w3.org/2000/svg";
 
@@ -21,6 +21,24 @@ export const SPECIES_PT: Record<Species, string> = {
   penguin: "pinguim",
 };
 
+export const ACCESSORY_PT: Record<Accessory, string> = {
+  none: "Nenhum",
+  beanie: "Gorro",
+  cap: "Boné",
+  goggles: "Óculos",
+};
+
+export const COLOR_PT: Record<ProfileColor, string> = {
+  "#c9a7ff": "lilás",
+  "#ff7a6b": "coral",
+  "#4ef0a0": "verde neon",
+  "#ffd36b": "dourado",
+  "#6bc7ff": "azul",
+  "#ff9bd2": "rosa",
+  "#ff9f43": "laranja",
+  "#f1f2ff": "gelo",
+};
+
 export const REJECT_PT: Record<RejectReason, string> = {
   duplicate: "",
   stale: "Outra pessoa mudou a sala ao mesmo tempo. Tente de novo.",
@@ -35,6 +53,18 @@ export const REJECT_PT: Record<RejectReason, string> = {
 export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "-34 -78 68 84"); // cabe orelha de coelho e barbatana de tubarão
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(createCharacter(species, color, acc));
+  return svg;
+}
+
+/** Ícone do perfil: recorte da cabeça gerado a partir do mesmo personagem, sem imagem separada. */
+export function avatarSvg(species: Species, color: string, acc: Accessory = "none", size = 32): SVGSVGElement {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "avatar-head");
+  svg.setAttribute("viewBox", headViewBox(species));
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");

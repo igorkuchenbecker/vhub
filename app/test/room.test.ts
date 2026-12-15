@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Action, ServerMessage, TrackInput } from "../shared/protocol.ts";
+import { DEFAULT_COLOR, ROOM_DJ, type Action, type ServerMessage, type TrackInput } from "../shared/protocol.ts";
 import { RECONNECT_GRACE, Room, type Out } from "../server/room.ts";
 import { MAX_REQUESTS_PER_MEMBER } from "../shared/validate.ts";
-import { ROOM_DJ } from "../shared/protocol.ts";
 
 const CATALOG = new Map([
   ["click-60", { title: "Cliques", duration: 60_000 }],
@@ -26,7 +25,7 @@ let seq = 0;
 function setup(kind: "music" | "live" = "music") {
   const room = new Room({ id: "r1", kind, code: "c1", ownerKey: OWNER_KEY, catalog: CATALOG, random: () => 0.5 }, 0);
   const join = (name: string, owner = false) => {
-    const r = room.join({ name, color: "#ff00aa", species: "cat", accessory: "cap" }, 0, undefined, owner ? OWNER_KEY : undefined);
+    const r = room.join({ name, color: "#ff9bd2", species: "cat", accessory: "cap" }, 0, undefined, owner ? OWNER_KEY : undefined);
     if (!r.ok) throw new Error(r.reason);
     return r.memberId;
   };
@@ -45,10 +44,12 @@ describe("entrada", () => {
     const { room, join } = setup();
     const a = join("  Ana   Clara  ", true);
     const b = join("<b>Bia</b>");
-    expect(room.member(a)).toMatchObject({ name: "Ana Clara", role: "owner", species: "cat", color: "#ff00aa" });
+    expect(room.member(a)).toMatchObject({ name: "Ana Clara", role: "owner", species: "cat", color: "#ff9bd2" });
     expect(room.member(b)?.role).toBe("member");
     const bad = room.join({ name: "", color: "red", species: "dragão" }, 0, undefined, "chute");
-    expect(bad.ok && room.member(bad.memberId)).toMatchObject({ name: "anônimo", color: "#7ee0b0", species: "kid", role: "member" });
+    expect(bad.ok && room.member(bad.memberId)).toMatchObject({ name: "anônimo", color: DEFAULT_COLOR, species: "kid", role: "member" });
+    const outOfPalette = room.join({ name: "Lia", color: "#ff00aa", species: "cat", accessory: "none" }, 0);
+    expect(outOfPalette.ok && room.member(outOfPalette.memberId)).toMatchObject({ name: "Lia", color: DEFAULT_COLOR });
   });
 
   it("volta com o mesmo lugar dentro do prazo e perde o lugar depois", () => {
@@ -501,3 +502,86 @@ describe("Spotify na lista do DJ", () => {
     expect(room.state().playback?.startedAt).toBeGreaterThanOrEqual(61_500);
   });
 });
+
+describe("perfil", () => {
+  it("atualiza nome, espécie, cor e acessório e avisa toda a sala (música e live)", () => {
+    for (const kind of ["music", "live"] as const) {
+      const { room, join, act } = setup(kind);
+      const a = join("Ana");
+      join("Bia");
+      const res = act(a, {
+        type: "update-profile",
+        profile: { name: "  Ana   Rock ", color: "#FF7A6B", species: "fox", accessory: "goggles" },
+      });
+      expect(rejected(res.out)).toBeUndefined();
+      expect(room.member(a)).toMatchObject({
+        name: "Ana Rock",
+        color: "#ff7a6b",
+        species: "fox",
+        accessory: "goggles",
+      });
+      expect(res.out).toContainEqual({
+        to: null,
+        msg: { type: "member", member: expect.objectContaining({ id: a, name: "Ana Rock", color: "#ff7a6b", species: "fox", accessory: "goggles" }) },
+      });
+    }
+  });
+
+  it("rejeita nome inválido ou opções fora da lista permitida sem alterar o membro", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const before = room.member(a);
+    const bads = [
+      { name: "", color: "#4ef0a0", species: "cat", accessory: "none" },
+      { name: "x".repeat(25), color: "#4ef0a0", species: "cat", accessory: "none" },
+      { name: "Ana", color: "#123456", species: "cat", accessory: "none" },
+      { name: "Ana", color: "#4ef0a0", species: "dragon", accessory: "none" },
+      { name: "Ana", color: "#4ef0a0", species: "cat", accessory: "crown" },
+    ];
+    bads.forEach((profile, i) => {
+      const res = act(a, { type: "update-profile", profile: profile as never }, i * 20_000);
+      expect(rejected(res.out)).toBe("invalid");
+      expect(room.member(a)).toEqual(before);
+    });
+  });
+
+  it("atualiza nome e rostinho nos pedidos esperando e no pedido que está tocando", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    act(a, { type: "request-track", track: local("click-60") });
+    act(a, { type: "request-track", track: local("tones-45") });
+    const res = act(a, {
+      type: "update-profile",
+      profile: { name: "Ana DJ", color: "#6bc7ff", species: "penguin", accessory: "beanie" },
+    });
+    expect(rejected(res.out)).toBeUndefined();
+    expect(room.state().playback?.request).toMatchObject({
+      by: a,
+      byName: "Ana DJ",
+      byAvatar: { color: "#6bc7ff", species: "penguin", accessory: "beanie" },
+    });
+    expect(room.state().requests[0]).toMatchObject({
+      by: a,
+      byName: "Ana DJ",
+      byAvatar: { color: "#6bc7ff", species: "penguin", accessory: "beanie" },
+    });
+    expect(res.out.some((o) => o.msg.type === "room")).toBe(true);
+  });
+
+  it("limita a frequência de alterações de perfil por pessoa", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const p1 = { name: "Um", color: "#4ef0a0", species: "cat", accessory: "none" } as const;
+    const p2 = { name: "Dois", color: "#ffd36b", species: "fox", accessory: "cap" } as const;
+    const p3 = { name: "Três", color: "#6bc7ff", species: "bunny", accessory: "goggles" } as const;
+    const p4 = { name: "Quatro", color: "#ff7a6b", species: "bear", accessory: "beanie" } as const;
+    expect(rejected(act(a, { type: "update-profile", profile: p1 }, 0).out)).toBeUndefined();
+    expect(rejected(act(a, { type: "update-profile", profile: p2 }, 0).out)).toBeUndefined();
+    expect(rejected(act(a, { type: "update-profile", profile: p3 }, 0).out)).toBeUndefined();
+    expect(rejected(act(a, { type: "update-profile", profile: p4 }, 1_000).out)).toBe("rate-limited");
+    expect(room.member(a)?.name).toBe("Três");
+    expect(rejected(act(a, { type: "update-profile", profile: p4 }, 15_000).out)).toBeUndefined();
+    expect(room.member(a)?.name).toBe("Quatro");
+  });
+});
+

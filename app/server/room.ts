@@ -19,7 +19,7 @@ import {
   type Track,
 } from "../shared/protocol.ts";
 import { clampDestination, positionAt } from "../shared/space.ts";
-import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, MAX_REQUESTS, MAX_REQUESTS_PER_MEMBER, validDuration, validLiveChannel } from "../shared/validate.ts";
+import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, MAX_REQUESTS, MAX_REQUESTS_PER_MEMBER, validateProfile, validDuration, validLiveChannel } from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
@@ -247,7 +247,12 @@ export class Room {
     this.remember(key);
     if (typeof action !== "object" || action === null) return reject("invalid");
 
-    const limit: LimitKind = action.type === "chat" ? "chat" : action.type === "react" ? "react" : action.type === "move" ? "move" : "other";
+    const limit: LimitKind =
+      action.type === "chat" ? "chat"
+      : action.type === "react" ? "react"
+      : action.type === "move" ? "move"
+      : action.type === "update-profile" ? "profile"
+      : "other";
     if (!seat.limits[limit].allow(now)) return reject("rate-limited");
 
     const me = seat.member;
@@ -365,7 +370,15 @@ export class Room {
         if (same) {
           if (!same.votes.includes(memberId)) same.votes.push(memberId);
         } else {
-          this.requests.push({ id: randomUUID().slice(0, 8), track: { id: randomUUID().slice(0, 8), ...track }, by: memberId, byName: me.name, votes: [memberId], at: now });
+          this.requests.push({
+            id: randomUUID().slice(0, 8),
+            track: { id: randomUUID().slice(0, 8), ...track },
+            by: memberId,
+            byName: me.name,
+            byAvatar: { color: me.color, species: me.species, accessory: me.accessory },
+            votes: [memberId],
+            at: now,
+          });
         }
         this.sortRequests();
         this.version++;
@@ -421,6 +434,36 @@ export class Room {
         if (action.status !== "listening" && action.status !== "away" && action.status !== "cant-play") return reject("invalid");
         me.status = action.status;
         return { out: [this.memberOut(me)], disconnect: [] };
+      }
+      case "update-profile": {
+        const next = validateProfile(action.profile);
+        if (!next) return reject("invalid");
+        me.name = next.name;
+        me.color = next.color;
+        me.species = next.species;
+        me.accessory = next.accessory;
+        const avatar = { color: me.color, species: me.species, accessory: me.accessory };
+        let roomChanged = false;
+        for (const req of this.requests) {
+          if (req.by === memberId) {
+            req.byName = me.name;
+            req.byAvatar = avatar;
+            roomChanged = true;
+          }
+        }
+        if (this.playback?.request?.by === memberId) {
+          this.playback = {
+            ...this.playback,
+            request: { ...this.playback.request, byName: me.name, byAvatar: avatar },
+          };
+          roomChanged = true;
+        }
+        const out: Out[] = [this.memberOut(me)];
+        if (roomChanged) {
+          this.version++;
+          out.push(this.roomOut());
+        }
+        return { out, disconnect: [] };
       }
       case "set-live": {
         if (!live) return reject("wrong-room-kind");
@@ -548,7 +591,12 @@ export class Room {
 
   private playRequest(at: number): void {
     const req = this.requests.shift()!;
-    this.playback = { track: req.track, djId: ROOM_DJ, startedAt: at, request: { by: req.by, byName: req.byName, votes: req.votes.length } };
+    this.playback = {
+      track: req.track,
+      djId: ROOM_DJ,
+      startedAt: at,
+      request: { by: req.by, byName: req.byName, ...(req.byAvatar ? { byAvatar: req.byAvatar } : {}), votes: req.votes.length },
+    };
     this.lastTurn = "room";
     this.version++;
   }

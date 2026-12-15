@@ -81,6 +81,10 @@
       <label class="volume music-only">Volume <input id="volume" type="range" min="0" max="100" step="5"></label>
       <button id="share" class="ghost" data-icon="link"><span>Copiar link</span></button>
       <span class="count" title="Pessoas na sala" data-icon="users"><span id="count">0</span><span class="sr-only"> pessoas na sala</span></span>
+      <button id="my-profile-btn" class="ghost profile-btn" type="button" aria-haspopup="dialog" aria-controls="profile-modal" title="Editar meu perfil">
+        <span id="my-profile-avatar" class="avatar-slot" aria-hidden="true"></span>
+        <span class="profile-btn-text">Meu perfil</span>
+      </button>
     </header>
 
     <main class="stage-wrap">
@@ -141,7 +145,7 @@
           <p id="req-empty" class="muted small">Nenhum pedido ainda. Busque uma música abaixo e toque em "Pedir à sala".</p>
           <ol id="requests" class="requests plain"></ol>
           <h2>Fila de DJs · <span id="djq-n">0</span></h2>
-          <ol id="djq" class="plain-ol"></ol>
+          <ol id="djq" class="dj-list"></ol>
           <div class="row">
             <button id="dj-join">Entrar na fila de DJs</button>
             <button id="dj-leave" hidden>Sair da cabine</button>
@@ -216,6 +220,46 @@
         </section>
       
     </aside>
+
+    <dialog id="profile-modal" class="profile-modal" aria-labelledby="profile-title">
+      <form id="profile-form" class="profile-form" novalidate>
+        <div class="profile-head">
+          <h2 id="profile-title">Meu perfil</h2>
+          <button id="profile-close" type="button" class="ghost profile-close" aria-label="Fechar">✕</button>
+        </div>
+        <div class="profile-preview" aria-label="Prévia ao vivo do seu personagem">
+          <div class="profile-preview-full">
+            <div id="profile-preview-char"></div>
+            <span id="profile-preview-name" class="profile-preview-pill"></span>
+          </div>
+          <div class="profile-preview-icon">
+            <div id="profile-preview-avatar"></div>
+            <span class="muted small">Ícone no chat e filas</span>
+          </div>
+        </div>
+        <label class="profile-field">
+          <span class="profile-field-label">Nome de exibição <span id="p-name-count" class="muted small"></span></span>
+          <input id="p-name" maxlength="24" required autocomplete="nickname">
+        </label>
+        <fieldset>
+          <legend>Espécie</legend>
+          <div id="p-species" class="species"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Cor principal</legend>
+          <div id="p-colors" class="row"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Acessório</legend>
+          <div id="p-acc" class="row profile-acc"></div>
+        </fieldset>
+        <p id="p-status" class="profile-status" role="status"></p>
+        <div class="profile-actions">
+          <button id="p-cancel" type="button" class="ghost">Cancelar</button>
+          <button id="p-save" type="submit" class="primary">Salvar</button>
+        </div>
+      </form>
+    </dialog>
 
     <section class="sr-only" aria-live="polite">
       <h2>Quem está na sala</h2>
