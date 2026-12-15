@@ -16,6 +16,18 @@ import { loadYouTube, type YTPlayer } from "./youtube.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
+/**
+ * Quem informa a duração real de um vídeo: o DJ; num pedido da sala, quem pediu; se quem pediu
+ * caiu ou saiu, a primeira pessoa ouvindo (pelo id), para só uma mandar.
+ */
+export function metaReporter(conn: Pick<RoomConnection, "members">, pb: Playback): string | null {
+  if (!pb.request) return pb.djId;
+  const by = conn.members.get(pb.request.by);
+  if (by && by.status !== "away") return by.id;
+  const listening = [...conn.members.values()].filter((m) => m.status !== "away").map((m) => m.id).sort();
+  return listening[0] ?? null;
+}
+
 /** Amostras de desvio (ms) das últimas faixas, para medição e depuração. */
 export const driftLog: { t: number; provider: string; drift: number; action: string }[] = [];
 
@@ -235,8 +247,8 @@ export function startMusicPlayer(conn: RoomConnection): void {
       return;
     }
     const st = p.getPlayerState();
-    // Duração e título reais: só o DJ informa, uma vez, lendo do player oficial.
-    if (pb.djId === conn.memberId && !pb.track.durationKnown && metaSent !== key && p.getDuration() > 0) {
+    // Duração e título reais: só uma pessoa informa (ver metaReporter), uma vez, lendo do player oficial.
+    if (metaReporter(conn, pb) === conn.memberId && !pb.track.durationKnown && metaSent !== key && p.getDuration() > 0) {
       metaSent = key;
       conn.act({ type: "report-meta", trackId: pb.track.id, duration: p.getDuration() * 1000, title: p.getVideoData()?.title });
     }

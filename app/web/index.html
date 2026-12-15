@@ -136,6 +136,10 @@
         </form>
       </section>
         <section id="dj-panel" class="tab-panel music-only" role="tabpanel" aria-labelledby="tab-dj" hidden>
+          <h2>Pedidos da sala · <span id="req-n">0</span></h2>
+          <p class="muted small">Qualquer pessoa pede; vote <span aria-hidden="true">▲</span> nos que você quer ouvir. O mais votado toca na vez da sala, que alterna com os DJs.</p>
+          <p id="req-empty" class="muted small">Nenhum pedido ainda. Busque uma música abaixo e toque em "Pedir à sala".</p>
+          <ol id="requests" class="requests plain"></ol>
           <h2>Fila de DJs · <span id="djq-n">0</span></h2>
           <ol id="djq" class="plain-ol"></ol>
           <div class="row">
@@ -147,7 +151,7 @@
           <p id="queue-empty" class="muted small">Adicione faixas para entrar na fila de DJs.</p>
           <ol id="my-list" class="plain-ol"></ol>
           <p id="queue-status" class="muted small" role="status"></p>
-          <h2>Adicionar à lista</h2>
+          <h2>Pedir ou adicionar à sua lista</h2>
           <form id="yt-search-form" class="track-form" role="search" aria-label="Buscar no YouTube">
             <input id="yt-query" type="search" placeholder="Título ou artista" aria-label="Título ou artista no YouTube" minlength="2" maxlength="120" required>
             <button type="submit">Buscar no YouTube</button>
@@ -160,7 +164,8 @@
           </form>
           <div class="row">
             <select id="catalog" aria-label="Faixa do catálogo"></select>
-            <button id="add-track">Adicionar faixa local</button>
+            <button id="add-track">Pôr na minha lista</button>
+            <button id="request-local">Pedir à sala</button>
           </div>
           <section id="sp-panel" class="sp-panel" aria-labelledby="sp-panel-title">
             <h2 id="sp-panel-title">Spotify</h2>

@@ -1,5 +1,5 @@
 // A sala na tela: cena com personagens, cabine, votos, reações, painéis e chat.
-import { REACTIONS, type Member, type Profile, type RoomKind, type ServerMessage, type Status } from "../shared/protocol.ts";
+import { REACTIONS, ROOM_DJ, type Member, type Playback, type Profile, type RoomKind, type RoomState, type ServerMessage, type Status } from "../shared/protocol.ts";
 import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../shared/space.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
@@ -26,7 +26,17 @@ interface Avatar {
   x: number;
   y: number;
   facing: 1 | -1;
+  /** Reação em andamento (classe react-*) e até quando ela dura (Date.now()). */
+  reaction?: { kind: string; until: number };
 }
+
+/** Cada emoji vira um jeito de o bicho reagir (animações em room.css, classes react-*). */
+const REACTION_KIND: Record<string, string> = { "❤️": "love", "🔥": "fire", "👏": "clap", "🎵": "sing", "😂": "laugh", "👀": "look" };
+const REACTION_MS = 1300;
+/** Pista em festa: tantas reações (ou "Curti!") em HYPE_WINDOW ms fazem a pista inteira pular junto. */
+const HYPE_COUNT = 5;
+const HYPE_WINDOW = 6000;
+const HYPE_MS = 2600;
 
 /** Balão de fala acima de um personagem. */
 interface Bubble {
@@ -54,6 +64,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const avatars = new Map<string, Avatar>();
   const bubbles = new Map<string, Bubble>();
   let djShown: string | null | undefined;
+  let prevVotes: RoomState["votes"] | null = null;
+  const hypeHits: number[] = [];
+  let hypeUntil = 0;
   let needSort = true;
 
   const conn = new RoomConnection(roomId, code, profile, {
@@ -89,6 +102,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return (id && conn.members.get(id)?.name) || "alguém";
   }
 
+  /** "DJ Ana" ou, num pedido da sala, "pedido de Ana". */
+  function whoPlays(pb: Playback): string {
+    return pb.request ? `pedido de ${pb.request.byName}` : `DJ ${name(pb.djId)}`;
+  }
+
   function renderAll(): void {
     renderAvatars();
     renderTop();
@@ -102,7 +120,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function renderTop(): void {
     const r = conn.room;
     let title = kind === "live" ? "Nenhuma live no telão" : "Nada tocando";
-    if (r?.playback) title = `${r.playback.track.title} · DJ ${name(r.playback.djId)}`;
+    if (r?.playback) title = `${r.playback.track.title} · ${whoPlays(r.playback)}`;
     if (r?.live) title = `${r.live.provider === "twitch" ? "Twitch" : "YouTube"}: ${r.live.channel}`;
     $("now-title").textContent = title;
     $("app").classList.toggle("playing", Boolean(r?.playback));
@@ -123,7 +141,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       return;
     }
     const inQueue = r.djQueue.includes(conn.memberId ?? "");
-    let text = "Nada tocando. Que tal pôr uma música?";
+    let text = "Nada tocando. Peça uma música para a sala ou entre na cabine.";
     let label = "Tocar algo";
     if (kind === "live") {
       text = conn.isMod() ? "Nenhuma live no telão." : "Esperando a moderação escolher uma live.";
@@ -181,13 +199,15 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
 
   function renderDj(): void {
-    const djId = conn.room?.playback?.djId ?? null;
-    if (djId === djShown) return;
-    djShown = djId;
+    const pb = conn.room?.playback;
+    const djId = pb?.djId ?? null;
+    const shown = pb?.request ? `${ROOM_DJ}:${pb.request.byName}` : djId;
+    if (shown === djShown) return;
+    djShown = shown;
     const slot = $<SVGGElement>("dj-slot");
     slot.replaceChildren();
     const dj = djId ? conn.members.get(djId) : undefined;
-    $<SVGTextElement>("dj-name").textContent = dj ? `DJ ${dj.name}` : "";
+    $<SVGTextElement>("dj-name").textContent = pb?.request ? `Pedido de ${pb.request.byName}` : dj ? `DJ ${dj.name}` : "";
     if (dj) {
       const c = createCharacter(dj.species, dj.color, dj.accessory);
       c.setAttribute("transform", "translate(480 98) scale(1.25)"); // atrás da mesa: aparecem cabeça, fones e tronco
@@ -218,7 +238,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const items: HTMLLIElement[] = [];
     if (r?.playback) {
       const li = document.createElement("li");
-      li.textContent = `🎧 ${name(r.playback.djId)}: ${r.playback.track.title}`;
+      li.textContent = r.playback.request
+        ? `📣 Pedido de ${r.playback.request.byName}: ${r.playback.track.title}`
+        : `🎧 ${name(r.playback.djId)}: ${r.playback.track.title}`;
       items.push(li);
     }
     for (const id of queue) {
@@ -233,7 +255,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("dj-leave").hidden = !inBooth;
     $<HTMLButtonElement>("dj-join").disabled = conn.playlist.length === 0;
     $("dj-join").title = conn.playlist.length === 0 ? "Adicione faixas à sua lista primeiro" : "";
-    $("skip").hidden = !(r?.playback && (r.playback.djId === me || conn.isMod()));
+    $("skip").hidden = !(r?.playback && (r.playback.djId === me || r.playback.request?.by === me || conn.isMod()));
+    renderRequests();
 
     // Pessoas
     const people = [...conn.members.values()];
@@ -280,13 +303,47 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
   let pendingKick: { id: string; at: number } | null = null;
 
+  /** Pedidos da sala: todo mundo vê, vota e o mais votado toca na vez da sala. */
+  function renderRequests(): void {
+    const requests = conn.room?.requests ?? [];
+    const me = conn.memberId ?? "";
+    $("req-n").textContent = String(requests.length);
+    $("req-empty").hidden = requests.length > 0;
+    const list = $("requests");
+    const focusedId = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.requestId : undefined;
+    list.replaceChildren(
+      ...requests.map((req, i) => {
+        const li = document.createElement("li");
+        li.className = "request";
+        const voted = req.votes.includes(me);
+        const up = button(`▲ ${req.votes.length}`, () => conn.act({ type: "vote-request", requestId: req.id }), `${voted ? "Tirar voto de" : "Votar em"} ${req.track.title}, ${req.votes.length} ${req.votes.length === 1 ? "voto" : "votos"}`);
+        up.className = "req-vote";
+        up.setAttribute("aria-pressed", String(voted));
+        up.dataset.requestId = req.id;
+        const text = document.createElement("div");
+        const title = document.createElement("span");
+        title.textContent = req.track.title;
+        const meta = document.createElement("span");
+        meta.className = "muted small";
+        const from = req.track.provider === "youtube" ? "YouTube" : req.track.provider === "spotify" ? "Spotify" : "faixa local";
+        meta.textContent = `${i === 0 ? "Próximo da sala · " : ""}pedido de ${req.byName}${req.by === me ? " (você)" : ""} · ${from}`;
+        text.append(title, meta);
+        li.append(up, text);
+        if (req.by === me || conn.isMod()) li.append(button("Retirar", () => conn.act({ type: "remove-request", requestId: req.id }), `Retirar o pedido ${req.track.title}`));
+        return li;
+      }),
+    );
+    if (focusedId) list.querySelector<HTMLElement>(`[data-request-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
+  }
+
   function renderSr(): void {
     const v = conn.room?.votes ?? { woot: [], meh: [] };
     $("sr-members").replaceChildren(
       ...[...conn.members.values()].map((m) => {
         const li = document.createElement("li");
         const vote = v.woot.includes(m.id) ? ", curtindo" : v.meh.includes(m.id) ? ", achou meh" : "";
-        const dj = conn.room?.playback?.djId === m.id ? ", está na cabine de DJ" : "";
+        const pb = conn.room?.playback;
+        const dj = pb?.djId === m.id ? ", está na cabine de DJ" : pb?.request?.by === m.id ? ", pediu a faixa que está tocando" : "";
         li.textContent = `${m.name} (${SPECIES_PT[m.species]}), ${regionName(m.x, m.y)}, ${STATUS_PT[m.status]}${vote}${dj}`;
         return li;
       }),
@@ -352,13 +409,57 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const inBooth = conn.room?.playback?.djId === memberId;
     const target = inBooth ? $<SVGGElement>("dj-slot").firstElementChild : avatars.get(memberId)?.node;
     if (!target) return;
-    const t = document.createElementNS(NS, "text");
-    t.setAttribute("class", "reaction");
-    t.setAttribute("text-anchor", "middle");
-    t.setAttribute("y", "-70");
-    t.textContent = emoji;
-    target.append(t);
-    setTimeout(() => t.remove(), 2500);
+    // O emoji sobe da cabeça; corações e fogo saem em trio, espalhados.
+    const burst = emoji === "❤️" || emoji === "🔥" ? [[0, 0], [-16, 180], [16, 360]] : [[0, 0]];
+    for (const [dx, delay] of burst) {
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("class", dx ? "reaction small" : "reaction");
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("x", String(dx));
+      t.setAttribute("y", dx ? "-62" : "-70");
+      if (delay) t.style.animationDelay = `${delay}ms`;
+      t.textContent = emoji;
+      target.append(t);
+      setTimeout(() => t.remove(), 2500 + delay!);
+    }
+    reactBody(memberId, REACTION_KIND[emoji] ?? "love");
+  }
+
+  /** O bicho reage com o corpo: pula, treme, bate palma... (classe react-* por REACTION_MS). */
+  function reactBody(memberId: string, kind: string): void {
+    if (reducedMotion) return;
+    const a = avatars.get(memberId);
+    if (a) a.reaction = { kind, until: Date.now() + REACTION_MS };
+    if (conn.room?.playback?.djId === memberId) {
+      const c = $<SVGGElement>("dj-slot").firstElementChild;
+      if (c) {
+        c.classList.add(`react-${kind}`);
+        setTimeout(() => c.classList.remove(`react-${kind}`), REACTION_MS);
+      }
+    }
+    countHype();
+  }
+
+  /** Muitas reações em pouco tempo: a pista inteira pula junto por alguns segundos. */
+  function countHype(): void {
+    const now = Date.now();
+    hypeHits.push(now);
+    while (hypeHits.length && hypeHits[0]! < now - HYPE_WINDOW) hypeHits.shift();
+    if (hypeHits.length < HYPE_COUNT || now < hypeUntil || !conn.room?.playback) return;
+    hypeHits.length = 0;
+    hypeUntil = now + HYPE_MS;
+    $("app").classList.add("hype");
+    setTimeout(() => $("app").classList.remove("hype"), HYPE_MS);
+  }
+
+  /** Quem acabou de apertar "Curti!" dá um pulo; quem apertou "Meh" murcha. */
+  function reactToVotes(room: RoomState | null): void {
+    const v = room?.votes ?? { woot: [], meh: [] };
+    const before = prevVotes;
+    prevVotes = v;
+    if (!before) return;
+    for (const id of v.woot) if (!before.woot.includes(id)) reactBody(id, "woot");
+    for (const id of v.meh) if (!before.meh.includes(id)) reactBody(id, "meh");
   }
 
   /** O que a pessoa escreveu sobe num balão acima do personagem por alguns segundos. */
@@ -459,6 +560,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     onSpotifyMessage?.(msg);
     switch (msg.type) {
       case "welcome":
+        prevVotes = msg.room.votes;
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");
         if (conn.role === "owner") systemLine("Você é o dono desta sala. Só entra quem tem o código de convite: copie o link e mande para quem você chamar.");
         break;
@@ -487,6 +589,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         history.replaceState(null, "", `/r/${msg.code}`);
         systemLine(`Código de convite trocado para ${msg.code}. O código e o link antigos não funcionam mais.`);
         break;
+      case "room":
+        reactToVotes(msg.room);
+        break;
       case "kicked":
         return;
       case "error":
@@ -501,6 +606,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const serverNow = conn.serverNow();
     const v = conn.room?.votes ?? { woot: [], meh: [] };
     const djId = conn.room?.playback?.djId ?? null;
+    const playing = Boolean(conn.room?.playback);
+    const nowMs = Date.now();
     // 1) onde cada um está pela regra do servidor; 2) afasta quem se sobrepõe; 3) suaviza.
     const raw: { id: string; x: number; y: number }[] = [];
     const moving = new Map<string, number>();
@@ -538,12 +645,14 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
           a.flip.setAttribute("transform", facing < 0 ? "scale(-1 1)" : "");
         }
       }
-      const cls = [
-        a.id === conn.memberId ? "me" : "",
-        m.status === "away" ? "away" : "",
-        dx !== undefined ? "walking" : v.woot.includes(a.id) ? "dancing" : "",
-        v.meh.includes(a.id) ? "meh" : "",
-      ].join(" ").trim();
+      if (a.reaction && a.reaction.until <= nowMs) a.reaction = undefined;
+      // Com música tocando, todo mundo na pista balança a cabeça; quem curtiu dança; quem reagiu faz a reação.
+      const mood = dx !== undefined ? "walking"
+        : a.reaction ? `react-${a.reaction.kind}`
+        : v.woot.includes(a.id) ? "dancing"
+        : v.meh.includes(a.id) ? "meh"
+        : playing && m.status !== "away" ? "grooving" : "";
+      const cls = [a.id === conn.memberId ? "me" : "", m.status === "away" ? "away" : "", mood].filter(Boolean).join(" ");
       if (a.node.getAttribute("class") !== cls) a.node.setAttribute("class", cls);
     }
     for (const id of bubbles.keys()) placeBubble(id);

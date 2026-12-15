@@ -3,6 +3,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   REACTIONS,
+  ROOM_DJ,
   type Action,
   type LiveChannel,
   type Member,
@@ -14,10 +15,11 @@ import {
   type RoomKind,
   type RoomState,
   type ServerMessage,
+  type SongRequest,
   type Track,
 } from "../shared/protocol.ts";
 import { clampDestination, positionAt } from "../shared/space.ts";
-import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, validDuration, validLiveChannel } from "../shared/validate.ts";
+import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, MAX_REQUESTS, MAX_REQUESTS_PER_MEMBER, validDuration, validLiveChannel } from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
@@ -83,6 +85,9 @@ export class Room {
   private version = 0;
   private playback: Playback | null = null;
   private djQueue: string[] = [];
+  private requests: SongRequest[] = [];
+  /** De quem foi a última vez: a sala (pedidos) alterna com os DJs. */
+  private lastTurn: "dj" | "room" = "room";
   private live: LiveChannel | null = null;
   private votes = { woot: new Set<string>(), meh: new Set<string>() };
   private seats = new Map<string, Seat>();
@@ -110,6 +115,7 @@ export class Room {
       playback: this.playback,
       djQueue: [...this.djQueue],
       votes: { woot: [...this.votes.woot], meh: [...this.votes.meh] },
+      requests: this.requests.map((r) => ({ ...r, votes: [...r.votes] })),
       live: this.live,
     };
   }
@@ -318,7 +324,7 @@ export class Room {
       case "skip": {
         if (!music) return reject("wrong-room-kind");
         if (!this.playback) return reject("invalid");
-        if (this.playback.djId !== memberId && !isMod) return reject("forbidden");
+        if (this.playback.djId !== memberId && this.playback.request?.by !== memberId && !isMod) return reject("forbidden");
         if (baseVersion !== this.version) return reject("stale");
         this.finishCurrent(true);
         const out: Out[] = [];
@@ -329,13 +335,14 @@ export class Room {
       case "report-meta": {
         if (!music) return reject("wrong-room-kind");
         const pb = this.playback;
-        if (!pb || pb.djId !== memberId) return reject("forbidden");
+        if (!pb || !this.canReportMeta(pb, memberId)) return reject("forbidden");
         if (pb.track.id !== action.trackId || pb.track.durationKnown || !validDuration(action.duration)) return reject("invalid");
         const title = cleanTitle(action.title);
         const fix = (t: Track): Track => ({ ...t, duration: Math.round(action.duration), durationKnown: true, ...(title ? { title } : {}) });
         this.playback = { ...pb, track: fix(pb.track) };
-        seat.playlist = seat.playlist.map((t) => (t.id === pb.track.id ? fix(t) : t));
         this.version++;
+        if (pb.request) return { out: [this.roomOut()], disconnect: [] };
+        seat.playlist = seat.playlist.map((t) => (t.id === pb.track.id ? fix(t) : t));
         return { out: [this.roomOut(), { to: memberId, msg: { type: "playlist", tracks: [...seat.playlist] } }], disconnect: [] };
       }
       case "vote": {
@@ -344,6 +351,47 @@ export class Room {
         this.votes.woot.delete(memberId);
         this.votes.meh.delete(memberId);
         this.votes[action.vote].add(memberId);
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "request-track": {
+        if (!music) return reject("wrong-room-kind");
+        if (me.muted) return reject("muted");
+        const track = cleanTrackInput(action.track, this.catalog);
+        if (!track) return reject("invalid");
+        if (this.requests.length >= MAX_REQUESTS) return reject("invalid");
+        if (this.requests.filter((r) => r.by === memberId).length >= MAX_REQUESTS_PER_MEMBER) return reject("invalid");
+        // A mesma faixa duas vezes na fila: em vez de repetir, conta como voto no pedido que já existe.
+        const same = this.requests.find((r) => r.track.provider === track.provider && r.track.source === track.source);
+        if (same) {
+          if (!same.votes.includes(memberId)) same.votes.push(memberId);
+        } else {
+          this.requests.push({ id: randomUUID().slice(0, 8), track: { id: randomUUID().slice(0, 8), ...track }, by: memberId, byName: me.name, votes: [memberId], at: now });
+        }
+        this.sortRequests();
+        this.version++;
+        const out: Out[] = [];
+        if (!this.playback) this.startNext(now, out);
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
+      }
+      case "vote-request": {
+        if (!music) return reject("wrong-room-kind");
+        const req = this.requests.find((r) => r.id === action.requestId);
+        if (!req) return reject("invalid");
+        const i = req.votes.indexOf(memberId);
+        if (i >= 0) req.votes.splice(i, 1);
+        else req.votes.push(memberId);
+        this.sortRequests();
+        this.version++;
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "remove-request": {
+        if (!music) return reject("wrong-room-kind");
+        const req = this.requests.find((r) => r.id === action.requestId);
+        if (!req) return reject("invalid");
+        if (req.by !== memberId && !isMod) return reject("forbidden");
+        this.requests = this.requests.filter((r) => r !== req);
+        this.version++;
         return { out: [this.roomOut()], disconnect: [] };
       }
       case "react": {
@@ -468,9 +516,17 @@ export class Room {
     this.version++;
   }
 
-  /** Rodízio: o primeiro DJ da fila toca a primeira faixa da própria lista, que vai para o fim dela. */
+  /**
+   * Rodízio: o primeiro DJ da fila toca a primeira faixa da própria lista, que vai para o fim dela.
+   * A sala entra no rodízio como mais um DJ: com pedidos esperando, ela alterna com os DJs e toca
+   * o pedido mais votado. Sem DJs, os pedidos tocam em sequência.
+   */
   private startNext(at: number, out: Out[]): void {
     this.votes = { woot: new Set(), meh: new Set() };
+    if (this.requests.length > 0 && (this.lastTurn === "dj" || this.djQueue.length === 0)) {
+      this.playRequest(at);
+      return;
+    }
     while (this.djQueue.length > 0) {
       const djId = this.djQueue.shift()!;
       const seat = this.seats.get(djId);
@@ -479,10 +535,36 @@ export class Room {
       seat.playlist.push(track);
       out.push(this.playlistOut(seat));
       this.playback = { track, djId, startedAt: at };
+      this.lastTurn = "dj";
       this.version++;
       return;
     }
+    if (this.requests.length > 0) {
+      this.playRequest(at);
+      return;
+    }
     this.version++;
+  }
+
+  private playRequest(at: number): void {
+    const req = this.requests.shift()!;
+    this.playback = { track: req.track, djId: ROOM_DJ, startedAt: at, request: { by: req.by, byName: req.byName, votes: req.votes.length } };
+    this.lastTurn = "room";
+    this.version++;
+  }
+
+  private sortRequests(): void {
+    this.requests.sort((a, b) => b.votes.length - a.votes.length || a.at - b.at);
+  }
+
+  /**
+   * Duração real de um vídeo: informa o DJ; num pedido, quem pediu. Se quem pediu não estiver
+   * conectado, qualquer pessoa conectada informa (senão a faixa ficaria com a duração provisória).
+   */
+  private canReportMeta(pb: Playback, memberId: string): boolean {
+    if (!pb.request) return pb.djId === memberId;
+    if (pb.request.by === memberId) return true;
+    return !this.seats.get(pb.request.by)?.connected;
   }
 
   private removeMember(memberId: string, now: number): Out[] {
@@ -493,7 +575,15 @@ export class Room {
     const out: Out[] = [];
     if (wasPlaying || inQueue) this.leaveBooth(memberId, now, out);
     this.seats.delete(memberId);
-    const hadVote = this.votes.woot.delete(memberId) || this.votes.meh.delete(memberId);
+    let hadVote = this.votes.woot.delete(memberId) || this.votes.meh.delete(memberId);
+    for (const r of this.requests) {
+      const i = r.votes.indexOf(memberId);
+      if (i >= 0 && r.by !== memberId) {
+        r.votes.splice(i, 1);
+        hadVote = true;
+      }
+    }
+    if (hadVote) this.sortRequests();
     out.push({ to: null, msg: { type: "member-left", memberId } });
     if (wasPlaying || inQueue || hadVote) out.push(this.roomOut());
     return out;

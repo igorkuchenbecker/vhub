@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Action, ServerMessage, TrackInput } from "../shared/protocol.ts";
 import { RECONNECT_GRACE, Room, type Out } from "../server/room.ts";
+import { MAX_REQUESTS_PER_MEMBER } from "../shared/validate.ts";
+import { ROOM_DJ } from "../shared/protocol.ts";
 
 const CATALOG = new Map([
   ["click-60", { title: "Cliques", duration: 60_000 }],
@@ -216,6 +218,125 @@ describe("rodízio de DJs", () => {
     expect(room.state().votes).toEqual({ woot: [], meh: [b] });
     room.tick(60_000);
     expect(room.state().votes).toEqual({ woot: [], meh: [] });
+  });
+});
+
+describe("pedidos da sala (fila colaborativa)", () => {
+  it("qualquer pessoa pede; com a sala vazia o pedido toca na hora", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    act(a, { type: "request-track", track: local("click-60") });
+    const pb = room.state().playback!;
+    expect(pb.djId).toBe(ROOM_DJ);
+    expect(pb.request).toMatchObject({ by: a, byName: "Ana", votes: 1 });
+    expect(pb.track).toMatchObject({ source: "click-60", title: "Cliques" });
+    expect(room.state().requests).toEqual([]);
+  });
+
+  it("ordena por votos e, no empate, pelo mais antigo; voto liga e desliga", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    const c = join("Caio");
+    act(a, { type: "request-track", track: local("click-60") }, 0); // toca já
+    act(a, { type: "request-track", track: local("tones-45") }, 1);
+    act(b, { type: "request-track", track: yt("dQw4w9WgXcQ") }, 2);
+    expect(room.state().requests.map((r) => r.track.source)).toEqual(["tones-45", "dQw4w9WgXcQ"]);
+    const video = room.state().requests[1]!.id;
+    act(c, { type: "vote-request", requestId: video });
+    expect(room.state().requests.map((r) => [r.track.source, r.votes.length])).toEqual([["dQw4w9WgXcQ", 2], ["tones-45", 1]]);
+    act(c, { type: "vote-request", requestId: video }); // tira o voto
+    expect(room.state().requests[0]!.track.source).toBe("tones-45");
+    act(c, { type: "vote-request", requestId: video });
+    room.tick(60_000);
+    expect(room.state().playback!.track.source).toBe("dQw4w9WgXcQ");
+    expect(room.state().playback!.request).toMatchObject({ by: b, votes: 2 });
+  });
+
+  it("pedir a mesma faixa de novo vira voto no pedido que já existe", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "request-track", track: local("click-60") });
+    act(a, { type: "request-track", track: yt("dQw4w9WgXcQ") });
+    act(b, { type: "request-track", track: yt("dQw4w9WgXcQ", 99_000) });
+    expect(room.state().requests).toHaveLength(1);
+    expect(room.state().requests[0]!.votes).toEqual([a, b]);
+  });
+
+  it("a sala entra no rodízio e alterna com os DJs", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] });
+    act(a, { type: "join-djs" });
+    act(b, { type: "request-track", track: yt("dQw4w9WgXcQ", 10_000) });
+    act(b, { type: "request-track", track: yt("aaaaaaaaaaa", 10_000) });
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const pb = room.state().playback!;
+      order.push(pb.djId === ROOM_DJ ? `sala:${pb.track.source}` : `A:${pb.track.source}`);
+      room.tick(pb.startedAt + pb.track.duration);
+    }
+    expect(order).toEqual(["A:click-60", "sala:dQw4w9WgXcQ", "A:tones-45", "sala:aaaaaaaaaaa", "A:click-60"]);
+  });
+
+  it("limita pedidos por pessoa, recusa silenciado e sala de live", () => {
+    const { join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    const ids = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd", "eeeeeeeeeee"];
+    act(a, { type: "request-track", track: yt(ids[0]!) }); // toca já, não conta como esperando
+    for (let i = 1; i <= MAX_REQUESTS_PER_MEMBER; i++) expect(rejected(act(a, { type: "request-track", track: yt(ids[i]!) }).out)).toBeUndefined();
+    expect(rejected(act(a, { type: "request-track", track: yt(ids[4]!) }).out)).toBe("invalid");
+    expect(rejected(act(a, { type: "request-track", track: local("../x") }).out)).toBe("invalid");
+    act(owner, { type: "mute", memberId: a, muted: true });
+    expect(rejected(act(a, { type: "request-track", track: local("click-60") }).out)).toBe("muted");
+    const live = setup("live");
+    const l = live.join("Lia");
+    expect(rejected(live.act(l, { type: "request-track", track: local("click-60") }).out)).toBe("wrong-room-kind");
+  });
+
+  it("só quem pediu ou a moderação retiram um pedido ou pulam a faixa pedida", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "request-track", track: local("click-60") });
+    act(a, { type: "request-track", track: local("tones-45") });
+    const req = room.state().requests[0]!.id;
+    expect(rejected(act(b, { type: "remove-request", requestId: req }).out)).toBe("forbidden");
+    expect(rejected(act(b, { type: "skip" }, 0, room.state().version).out)).toBe("forbidden");
+    expect(rejected(act(a, { type: "skip" }, 0, room.state().version).out)).toBeUndefined();
+    expect(room.state().playback!.track.source).toBe("tones-45");
+    act(a, { type: "request-track", track: local("click-60") });
+    act(owner, { type: "remove-request", requestId: room.state().requests[0]!.id });
+    expect(room.state().requests).toEqual([]);
+  });
+
+  it("duração do vídeo pedido: informa quem pediu ou, se ela caiu, qualquer pessoa", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "request-track", track: { provider: "youtube", source: "dQw4w9WgXcQ" } });
+    const trackId = room.state().playback!.track.id;
+    expect(rejected(act(b, { type: "report-meta", trackId, duration: 1_000 }).out)).toBe("forbidden");
+    room.disconnect(a, 1);
+    expect(rejected(act(b, { type: "report-meta", trackId, duration: 200_000 }).out)).toBeUndefined();
+    expect(room.state().playback!.track).toMatchObject({ duration: 200_000, durationKnown: true });
+  });
+
+  it("quem sai leva os votos, mas o pedido continua na fila", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    act(a, { type: "request-track", track: local("click-60") });
+    act(a, { type: "request-track", track: local("tones-45") });
+    act(b, { type: "vote-request", requestId: room.state().requests[0]!.id });
+    act(a, { type: "kick", memberId: b }); // Ana não modera: nada muda
+    room.disconnect(b, 0);
+    room.tick(RECONNECT_GRACE);
+    expect(room.state().requests[0]!.votes).toEqual([a]);
   });
 });
 
