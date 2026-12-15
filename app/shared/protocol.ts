@@ -41,9 +41,15 @@ export interface Track {
   image?: string;
 }
 
+/** `djId` de uma faixa que veio dos pedidos da sala (não é ninguém da sala). */
+export const ROOM_DJ = "sala";
+
 export interface Playback {
   track: Track;
+  /** Quem está na cabine; `ROOM_DJ` quando a faixa é um pedido da sala. */
   djId: string;
+  /** Pedido da sala: quem pediu (o nome fica guardado mesmo se a pessoa sair). */
+  request?: { by: string; byName: string; votes: number };
   /** Instante (relógio do servidor, ms) em que a posição 0 da faixa "aconteceu". */
   startedAt: number;
 }
@@ -81,7 +87,20 @@ export interface RoomState {
   /** Fila de DJs, na ordem em que vão tocar. O DJ atual fica fora dela enquanto toca. */
   djQueue: string[];
   votes: { woot: string[]; meh: string[] };
+  /** Pedidos da sala, já ordenados: mais votos primeiro; empate, o mais antigo. */
+  requests: SongRequest[];
   live: LiveChannel | null;
+}
+
+/** Faixa que alguém pediu para a sala; quem quiser vota para ela subir na fila. */
+export interface SongRequest {
+  id: string;
+  track: Track;
+  by: string;
+  byName: string;
+  /** Ids de quem votou (quem pediu já entra votando). */
+  votes: string[];
+  at: number;
 }
 
 export interface Profile {
@@ -121,6 +140,10 @@ export type Action =
   /** Só o DJ da vez: duração e título reais do vídeo, lidos do player oficial. */
   | { type: "report-meta"; trackId: string; duration: number; title?: string }
   | { type: "vote"; vote: Vote }
+  /** Fila colaborativa: pedir uma faixa para a sala, votar (liga/desliga) e retirar. */
+  | { type: "request-track"; track: TrackInput }
+  | { type: "vote-request"; requestId: string }
+  | { type: "remove-request"; requestId: string }
   | { type: "react"; emoji: string }
   | { type: "chat"; text: string }
   | { type: "move"; x: number; y: number }

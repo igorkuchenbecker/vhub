@@ -164,6 +164,12 @@ continua na sala, mas não ouve.
 - **Rodízio de DJs** (ADR 0004): quem tem faixas na lista entra na fila de DJs; na vez, toca a primeira
   faixa da própria lista, que vai para o fim dela, e o DJ volta para o fim da fila. Quem sai da cabine
   no meio da faixa encerra a faixa. Quem cai mantém lugar e vez por 30 s.
+- **Pedidos da sala** (ADR 0008): qualquer pessoa pede uma faixa ("Pedir à sala" na busca, na sua lista ou
+  no catálogo) e todo mundo vota ▲. Com pedidos esperando, a vez da sala alterna com os DJs e toca o
+  pedido mais votado; sem DJs, os pedidos tocam em sequência. Até 3 pedidos esperando por pessoa.
+- **Reações ao vivo**: com música tocando, a pista balança; cada emoji vira um movimento do bicho (pulo
+  com coração, tremedeira com fogo, palmas, gargalhada...), "Curti!" dá um pulo e "Meh" murcha. Cinco
+  reações em 6 s fazem a pista inteira pular junto. Tudo some com "reduzir movimento" do sistema.
 - **Pular** exige a versão atual da sala: dois pulos simultâneos pulam uma faixa só.
 - **Faixas locais** só vêm do catálogo do servidor; vídeos do YouTube são validados pelo formato do id.
 - **Sala de live** (ADR 0006): a moderação escolhe o canal (Twitch ou YouTube). Kick fica de fora.

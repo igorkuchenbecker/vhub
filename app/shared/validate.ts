@@ -13,6 +13,9 @@ export const MAX_NAME = 24;
 export const MAX_TITLE = 120;
 export const MAX_CHAT = 500;
 export const MAX_PLAYLIST = 50;
+/** Fila colaborativa: até quantos pedidos a sala guarda, e quantos cada pessoa pode ter esperando. */
+export const MAX_REQUESTS = 40;
+export const MAX_REQUESTS_PER_MEMBER = 3;
 /** Faixas acima de 2 h não entram (evita uma faixa "eterna" travar o rodízio). */
 export const MAX_TRACK_MS = 2 * 3600_000;
 /** Duração usada para um vídeo até o player do DJ informar a real. */

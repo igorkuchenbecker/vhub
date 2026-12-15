@@ -1,5 +1,5 @@
 import type { Action, ServerMessage, TrackInput, VideoSearchResult } from "../shared/protocol.ts";
-import { MAX_PLAYLIST } from "../shared/validate.ts";
+import { MAX_PLAYLIST, MAX_REQUESTS_PER_MEMBER } from "../shared/validate.ts";
 import type { RoomConnection } from "./connection.ts";
 import { store } from "./store.ts";
 import { button, formatDuration, REJECT_PT } from "./ui.ts";
@@ -36,6 +36,18 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
     return act({ type: "append-track", track });
   }
 
+  /** Pede a faixa para a sala (fila colaborativa); não mexe na sua lista. */
+  function request(track: TrackInput): boolean {
+    const mine = conn.room?.requests.filter((r) => r.by === conn.memberId).length ?? 0;
+    if (mine >= MAX_REQUESTS_PER_MEMBER) {
+      status.textContent = `Você já tem ${MAX_REQUESTS_PER_MEMBER} pedidos esperando. Espere um tocar para pedir outro.`;
+      return false;
+    }
+    if (!act({ type: "request-track", track })) return false;
+    status.textContent = `Pedido enviado: ${track.title ?? "vídeo"}. Vote nos pedidos na lista acima.`;
+    return true;
+  }
+
   function render(): void {
     const focused = list.contains(document.activeElement) ? document.activeElement as HTMLButtonElement : null;
     let nextFocus: HTMLButtonElement | undefined;
@@ -60,6 +72,7 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
         actions.append(prioritize);
         if (focused?.dataset.trackId === track.id && focused.textContent === prioritize.textContent) nextFocus = prioritize;
       }
+      actions.append(button("Pedir à sala", () => request({ provider: track.provider, source: track.source, title: track.title, ...(track.durationKnown ? { duration: track.duration } : {}), ...(track.artist ? { artist: track.artist } : {}), ...(track.image ? { image: track.image } : {}) }), `Pedir ${track.title} para a sala`));
       actions.append(remove);
       if (focused?.dataset.trackId === track.id) nextFocus ??= remove;
       item.append(title, meta, actions);
@@ -110,7 +123,12 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
         const channel = document.createElement("span");
         channel.className = "muted small";
         channel.textContent = video.channel;
-        item.append(title, channel, button("Adicionar", () => append({ provider: "youtube", source: video.id, title: video.title }), `Adicionar ${video.title} à lista`));
+        const actions = document.createElement("div");
+        actions.className = "row";
+        const ask = button("Pedir à sala", () => request({ provider: "youtube", source: video.id, title: video.title }), `Pedir ${video.title} para a sala`);
+        ask.className = "primary";
+        actions.append(ask, button("Pôr na minha lista", () => append({ provider: "youtube", source: video.id, title: video.title }), `Pôr ${video.title} na sua lista de DJ`));
+        item.append(title, channel, actions);
         return item;
       }));
     } catch {
@@ -121,6 +139,9 @@ export function mountTrackQueue(conn: RoomConnection): (message: ServerMessage) 
 
   $<HTMLButtonElement>("add-track").onclick = () => {
     if (catalog.value) append({ provider: "local", source: catalog.value });
+  };
+  $<HTMLButtonElement>("request-local").onclick = () => {
+    if (catalog.value) request({ provider: "local", source: catalog.value, title: catalog.selectedOptions[0]?.text });
   };
   void fetch("/api/catalog")
     .then(async (response) => {
