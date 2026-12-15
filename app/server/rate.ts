@@ -24,6 +24,7 @@ export const LIMITS = {
   chat: [5, 5_000],
   react: [10, 10_000],
   move: [10, 1_000],
+  profile: [3, 15_000],
   other: [20, 5_000],
 } as const satisfies Record<string, readonly [number, number]>;
 
@@ -34,6 +35,7 @@ export function makeLimiters(): Record<LimitKind, RateLimiter> {
     chat: new RateLimiter(...LIMITS.chat),
     react: new RateLimiter(...LIMITS.react),
     move: new RateLimiter(...LIMITS.move),
+    profile: new RateLimiter(...LIMITS.profile),
     other: new RateLimiter(...LIMITS.other),
   };
 }

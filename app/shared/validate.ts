@@ -1,10 +1,13 @@
 // Validação de entradas que vêm do cliente. Usada no servidor (autoridade) e no cliente (avisos).
 import {
   ACCESSORIES,
+  COLORS,
+  DEFAULT_COLOR,
   SPECIES,
   type Accessory,
   type LiveProvider,
   type Profile,
+  type ProfileColor,
   type Species,
   type TrackInput,
 } from "./protocol.ts";
@@ -29,16 +32,44 @@ const LOCAL_ID = /^[a-z0-9-]{1,40}$/;
 export const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 /** Capas vêm do CDN de imagens do Spotify; nada de URL arbitrária na tela dos outros. */
 const SPOTIFY_IMAGE = /^https:\/\/i\.scdn\.co\/image\/[A-Za-z0-9]{16,64}$/;
-const COLOR = /^#[0-9a-f]{6}$/i;
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+
+function normalizeName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(CONTROL, "").replace(/\s+/g, " ").trim();
+}
+
+function allowedColor(c: unknown): ProfileColor | null {
+  if (typeof c !== "string") return null;
+  const low = c.toLowerCase();
+  return (COLORS as readonly string[]).includes(low) ? (low as ProfileColor) : null;
+}
 
 export function cleanProfile(p: unknown): Profile {
   const o = (typeof p === "object" && p !== null ? p : {}) as Record<string, unknown>;
-  const name = typeof o.name === "string" ? o.name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : "";
+  const name = normalizeName(o.name).slice(0, MAX_NAME);
   return {
     name: name || "anônimo",
-    color: typeof o.color === "string" && COLOR.test(o.color) ? o.color.toLowerCase() : "#7ee0b0",
+    color: allowedColor(o.color) ?? DEFAULT_COLOR,
     species: (SPECIES as readonly unknown[]).includes(o.species) ? (o.species as Species) : "kid",
     accessory: (ACCESSORIES as readonly unknown[]).includes(o.accessory) ? (o.accessory as Accessory) : "none",
+  };
+}
+
+export function validateProfile(p: unknown): Profile | null {
+  if (typeof p !== "object" || p === null) return null;
+  const o = p as Record<string, unknown>;
+  const name = normalizeName(o.name);
+  if (!name || name.length > MAX_NAME) return null;
+  const color = allowedColor(o.color);
+  if (!color) return null;
+  if (!(SPECIES as readonly unknown[]).includes(o.species)) return null;
+  if (!(ACCESSORIES as readonly unknown[]).includes(o.accessory)) return null;
+  return {
+    name,
+    color,
+    species: o.species as Species,
+    accessory: o.accessory as Accessory,
   };
 }
 

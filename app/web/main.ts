@@ -1,8 +1,8 @@
 // Entrada do cliente: início (criar sala), escolha de personagem e sala. Rotas: "/" e "/r/CODIGO".
-import { ACCESSORIES, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
+import { ACCESSORIES, COLORS, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
 import { cleanProfile } from "../shared/validate.ts";
 import { hydrateIcons } from "./icons.ts";
-import { fatal, miniSvg, SPECIES_PT } from "./ui.ts";
+import { COLOR_PT, fatal, miniSvg, SPECIES_PT } from "./ui.ts";
 import { startLivePlayer } from "./live-player.ts";
 import { startMusicPlayer } from "./player.ts";
 import { handleCallback, SPOTIFY_CALLBACK_PATH } from "./spotify-auth.ts";
@@ -10,7 +10,6 @@ import { openRoom } from "./room-view.ts";
 import { store } from "./store.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const COLORS = ["#c9a7ff", "#ff7a6b", "#4ef0a0", "#ffd36b", "#6bc7ff", "#ff9bd2"];
 
 function show(view: "home" | "gate" | "fatal" | "app"): void {
   for (const v of ["home", "gate", "fatal", "app"]) $(v).hidden = v !== view;
@@ -73,10 +72,12 @@ function gate(kind: RoomKind): Promise<Profile> {
   const saved = store.profile();
   const pick = {
     species: (saved?.species && (SPECIES as readonly string[]).includes(saved.species) ? saved.species : SPECIES[Math.floor(Math.random() * SPECIES.length)]!) as Species,
-    color: saved?.color && COLORS.includes(saved.color) ? saved.color : COLORS[Math.floor(Math.random() * COLORS.length)]!,
+    color: saved?.color && (COLORS as readonly string[]).includes(saved.color) ? saved.color : COLORS[Math.floor(Math.random() * COLORS.length)]!,
+    accessory: (saved?.accessory && (ACCESSORIES as readonly string[]).includes(saved.accessory) ? saved.accessory : "none") as Accessory,
   };
+  const accSelect = $<HTMLSelectElement>("g-acc");
   $<HTMLInputElement>("g-name").value = saved?.name ?? "";
-  $<HTMLSelectElement>("g-acc").value = saved?.accessory ?? "none";
+  accSelect.value = pick.accessory;
   $("gate-title").textContent = kind === "live" ? "Entrar na sala de live" : "Entrar na sala de música";
 
   const render = () => {
@@ -86,7 +87,7 @@ function gate(kind: RoomKind): Promise<Profile> {
         b.type = "button";
         b.setAttribute("aria-pressed", String(s === pick.species));
         b.setAttribute("aria-label", SPECIES_PT[s]);
-        const svg = miniSvg(s, pick.color);
+        const svg = miniSvg(s, pick.color, pick.accessory);
         if (s === pick.species) svg.classList.add("walking"); // o escolhido anda no lugar
         b.append(svg);
         b.onclick = () => {
@@ -102,7 +103,7 @@ function gate(kind: RoomKind): Promise<Profile> {
         b.type = "button";
         b.className = "swatch";
         b.style.background = c;
-        b.setAttribute("aria-label", `cor ${c}`);
+        b.setAttribute("aria-label", `Cor ${COLOR_PT[c]}`);
         b.setAttribute("aria-pressed", String(c === pick.color));
         b.onclick = () => {
           pick.color = c;
@@ -112,13 +113,17 @@ function gate(kind: RoomKind): Promise<Profile> {
       }),
     );
   };
+  accSelect.onchange = () => {
+    pick.accessory = (ACCESSORIES as readonly string[]).includes(accSelect.value) ? (accSelect.value as Accessory) : "none";
+    render();
+  };
   render();
   show("gate");
   $<HTMLInputElement>("g-name").focus();
   return new Promise((resolve) => {
     $<HTMLFormElement>("gate-form").onsubmit = (ev) => {
       ev.preventDefault();
-      const acc = $<HTMLSelectElement>("g-acc").value as Accessory;
+      const acc = accSelect.value as Accessory;
       const profile = cleanProfile({
         name: $<HTMLInputElement>("g-name").value,
         color: pick.color,
