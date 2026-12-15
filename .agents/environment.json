@@ -1,0 +1,3 @@
+{
+  "install": "npm --prefix app ci --no-audit --no-fund && npm --prefix app run gen:audio"
+}
