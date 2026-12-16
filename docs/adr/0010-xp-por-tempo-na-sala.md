@@ -28,8 +28,9 @@ O vhub ainda não tem contas nem banco, então nada sobrevive a sair da sala.
 - Nível: subir do nível n custa 50 × n^1,5 XP, arredondado.
 - Só o servidor dá XP (`server/xp.ts`); o cliente só mostra. `Member` ganha `xp`, e a mensagem `xp`
   avisa só quem ganhou.
-- **Nesta versão o XP vale só pela sessão** e some ao sair. O próximo passo é o perfil persistente
-  (chave anônima e SQLite), e só então o XP passa a ficar guardado.
+- **Guardado no perfil que dura** ([ADR 0011](0011-perfil-que-dura.md)): total e tetos do dia são
+  salvos a cada ganho e restaurados ao entrar numa sala. Sem perfil salvo, ou com o mesmo perfil em
+  outra aba ao mesmo tempo, o XP vale só pela sessão. (A primeira versão, PR #28, era só da sessão.)
 - `VHUB_XP_RAPIDO=1` encurta os tempos em 30× para testar.
 
 ## Alternativas consideradas

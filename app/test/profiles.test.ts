@@ -73,6 +73,39 @@ describe("API de perfis", () => {
     expect((await post("/api/profile/load", key)).status).toBe(403);
   });
 
+  it("guarda o XP no perfil e continua dele na próxima visita; outra aba ao mesmo tempo não guarda", async () => {
+    db = new ProfileStore(":memory:");
+    let t = 1_000_000;
+    server = await startServer({ port: 0, tickMs: 20, profiles: db, now: () => t });
+    const key = (await (await post("/api/profile")).json()) as { id: string; secret: string };
+    const other = (await (await post("/api/profile")).json()) as { id: string; secret: string };
+    const room = (await (await post("/api/rooms", { kind: "music" })).json()) as { code: string };
+    const connect = async (account: unknown) => {
+      const ws = new WebSocket(`${server.url.replace("http", "ws")}/ws?code=${room.code}`);
+      const inbox: ServerMessage[] = [];
+      ws.on("message", (d) => inbox.push(JSON.parse(d.toString()) as ServerMessage));
+      await new Promise((r) => ws.once("open", r));
+      ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL_VERSION, profile: PROFILE, account }));
+      await vi_wait(() => inbox.some((m) => m.type === "welcome"));
+      return { ws, inbox };
+    };
+    const a = await connect(key);
+    const b = await connect(other);
+    const tab2 = await connect(key); // mesma pessoa em outra aba: XP só da sessão
+    t += 5 * 60_000;
+    await vi_wait(() => db.getXp(key.id)?.total === 2 && db.getXp(other.id)?.total === 2);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(db.getXp(key.id)?.total).toBe(2);
+    for (const c of [a, b, tab2]) c.ws.close();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Volta depois na mesma sala: começa com o XP guardado.
+    const back = await connect(key);
+    const welcome = back.inbox.find((m) => m.type === "welcome") as Extract<ServerMessage, { type: "welcome" }>;
+    expect(welcome.members.find((m) => m.id === welcome.you.memberId)?.xp).toBe(2);
+    back.ws.close();
+  });
+
   it("sem banco, a API responde 503 e o hello com chave segue funcionando", async () => {
     db = new ProfileStore(":memory:");
     server = await startServer({ port: 0, tickMs: 50 });

@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../shared/protocol.ts";
+import type { XpSnapshot } from "./xp.ts";
 import { validateProfile } from "../shared/validate.ts";
 
 export interface ProfileKey {
@@ -48,6 +49,11 @@ export class ProfileStore {
         seen_at INTEGER NOT NULL
       );
     `);
+    // Tetos diários do XP (ADR 0010), guardados para não zerarem ao sair e voltar.
+    const cols = new Set((this.db.prepare("PRAGMA table_info(profiles)").all() as { name: string }[]).map((c) => c.name));
+    for (const col of ["xp_day", "xp_today", "xp_time_today"]) {
+      if (!cols.has(col)) this.db.exec(`ALTER TABLE profiles ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+    }
   }
 
   create(now: number): ProfileKey {
@@ -77,6 +83,20 @@ export class ProfileStore {
       profile = null;
     }
     return { profile, xp: Number(row.xp) };
+  }
+
+  getXp(id: string): XpSnapshot | null {
+    const row = this.db.prepare("SELECT xp, xp_day, xp_today, xp_time_today FROM profiles WHERE id = ?").get(id) as
+      | { xp: number; xp_day: number; xp_today: number; xp_time_today: number }
+      | undefined;
+    if (!row) return null;
+    return { total: Number(row.xp), day: Number(row.xp_day), today: Number(row.xp_today), timeToday: Number(row.xp_time_today) };
+  }
+
+  saveXp(id: string, s: XpSnapshot, now: number): void {
+    this.db
+      .prepare("UPDATE profiles SET xp = ?, xp_day = ?, xp_today = ?, xp_time_today = ?, seen_at = ? WHERE id = ?")
+      .run(s.total, s.day, s.today, s.timeToday, now, id);
   }
 
   saveProfile(id: string, profile: Profile, now: number): void {

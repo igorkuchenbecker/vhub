@@ -24,6 +24,7 @@ import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { wrapBubble } from "./speech.ts";
+import { store } from "./store.ts";
 import { levelInfo, XP_RULES, type XpReason } from "../shared/xp.ts";
 import { avatarSvg, button, fatal, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
@@ -443,16 +444,16 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     );
   }
 
-  // ---------- XP (ADR 0010): só da sessão; vem do tempo na sala com atividade, não do vídeo ----------
+  // ---------- XP (ADR 0010): vem do tempo na sala com atividade, não do vídeo; guardado no perfil salvo (ADR 0011) ----------
 
   function renderXp(): void {
     const xp = conn.me()?.xp ?? 0;
     const { level, into, need } = levelInfo(xp);
     $("my-level").textContent = `Nv ${level}`;
     $("my-xp-fill").style.width = `${Math.round((into / need) * 100)}%`;
-    const label = `Nível ${level}: ${into} de ${need} XP para o próximo. XP desta sessão: ${xp}.`;
+    const label = `Nível ${level}: ${into} de ${need} XP para o próximo. XP total: ${xp}.`;
     $("my-xp").setAttribute("aria-label", label);
-    $("my-xp").title = `${label} Você ganha ${XP_RULES.timeAmount} XP a cada 5 min na sala com mais gente, se falou, reagiu, votou ou andou nos últimos 10 min. Some ao sair da sala.`;
+    $("my-xp").title = `${label} Você ganha ${XP_RULES.timeAmount} XP a cada 5 min na sala com mais gente, se falou, reagiu, votou ou andou nos últimos 10 min. ${store.account() ? "Fica guardado no seu perfil salvo." : "Sem perfil salvo, some ao sair da sala."}`;
   }
 
   const XP_PT: Record<XpReason, string> = { time: "tempo na sala", woot: "woots na sua faixa", request: "seu pedido tocou" };
