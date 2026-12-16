@@ -233,7 +233,7 @@ export class Room {
     s.member.status = "away";
     if (this.connectedCount() === 0) this.lastActive = now;
     const out: Out[] = [{ to: null, msg: { type: "member", member: { ...s.member } } }];
-    if (this.skipVotes.delete(memberId)) out.push(this.roomOut());
+    this.recheckSkipVotes(now, out, this.skipVotes.delete(memberId));
     return out;
   }
 
@@ -513,7 +513,7 @@ export class Room {
         if (action.status !== "listening" && action.status !== "away" && action.status !== "cant-play") return reject("invalid");
         me.status = action.status;
         const out: Out[] = [this.memberOut(me)];
-        if (action.status !== "listening" && this.skipVotes.delete(memberId)) out.push(this.roomOut());
+        this.recheckSkipVotes(now, out, action.status !== "listening" && this.skipVotes.delete(memberId));
         return { out, disconnect: [] };
       }
       case "update-profile": {
@@ -716,6 +716,16 @@ export class Room {
     return true;
   }
 
+  /**
+   * Quando sai alguém ou alguém deixa de ouvir, a meta de votos pode cair abaixo dos votos que
+   * já existem: reavalia na hora, em vez de esperar um voto novo. Envia o estado da sala uma vez
+   * se a faixa pulou ou se `changed` diz que algo já mudou.
+   */
+  private recheckSkipVotes(now: number, out: Out[], changed: boolean): void {
+    const skipped = this.skipVotes.size > 0 && this.maybeSkipByVotes(now, out);
+    if (skipped || changed) out.push(this.roomOut());
+  }
+
   private resumePlayback(at: number): void {
     const pb = this.playback;
     if (!pb?.paused) return;
@@ -758,7 +768,7 @@ export class Room {
     }
     if (hadVote) this.sortRequests();
     out.push({ to: null, msg: { type: "member-left", memberId } });
-    if (wasPlaying || inQueue || hadVote || hadSkipVote || resumedFromPause) out.push(this.roomOut());
+    this.recheckSkipVotes(now, out, wasPlaying || inQueue || hadVote || hadSkipVote || resumedFromPause);
     return out;
   }
 
