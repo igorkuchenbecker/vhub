@@ -155,6 +155,14 @@ continua na sala, mas não ouve.
 - Comprou, toque em **Equipar**; **Tirar** guarda o item. Os acessórios grátis seguem no mini perfil.
 - Detalhes: [ADR 0012](../docs/adr/0012-cosmeticos-e-loja.md).
 
+## Placar e ranking
+
+- **Placar da noite** (aba Pessoas): quem mais ganhou XP nesta sala e quantos woots a faixa recebeu.
+  Some quando a sala fecha.
+- **Ranking** (botão ao lado da Loja): Semana (desde segunda 0h de Brasília), DJ da semana (XP de woots)
+  e Todos os tempos. Precisa do perfil salvo; dá para sair marcando "Não mostrar meu perfil no ranking".
+- Detalhes: [ADR 0013](../docs/adr/0013-placar-e-ranking.md).
+
 ## Perfil salvo (sem e-mail)
 
 - Ao abrir o vhub, o navegador ganha um perfil anônimo no servidor: nome e bicho ficam salvos em

@@ -691,7 +691,10 @@ export class Room {
     const dj = this.seats.get(pb.djId);
     if (dj) {
       const woots = [...this.votes.woot].filter((id) => id !== pb.djId).length;
-      if (woots > 0) this.grant(dj, dj.xp.wooted(woots, now), "woot", out);
+      if (woots > 0) {
+        dj.member.woots = (dj.member.woots ?? 0) + woots;
+        this.grant(dj, dj.xp.wooted(woots, now), "woot", out);
+      }
     }
     this.playback = null;
     this.skipVotes.clear();
@@ -852,6 +855,7 @@ export class Room {
   private grant(seat: Seat, amount: number, reason: XpReason, out: Out[]): void {
     if (amount <= 0) return;
     seat.member.xp = seat.xp.total;
+    seat.member.roomXp = (seat.member.roomXp ?? 0) + amount;
     out.push({ to: seat.member.id, msg: { type: "xp", amount, reason, total: seat.xp.total } });
     out.push(this.memberOut(seat.member));
   }

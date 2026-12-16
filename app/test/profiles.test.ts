@@ -96,6 +96,11 @@ describe("API de perfis", () => {
     await vi_wait(() => db.getXp(key.id)?.total === 2 && db.getXp(other.id)?.total === 2);
     await new Promise((r) => setTimeout(r, 80));
     expect(db.getXp(key.id)?.total).toBe(2);
+    // Ranking da semana (ADR 0013): cada ganho guardado entra uma vez; o da outra aba não.
+    const rank = (await (await post("/api/ranking", { ...key, period: "week" })).json()) as { top: { name: string; score: number; me: boolean }[]; mine: unknown };
+    expect(rank.top.map((e) => e.score)).toEqual([2, 2]);
+    expect(rank.top.filter((e) => e.me)).toHaveLength(1);
+    expect(rank.mine).toMatchObject({ score: 2 });
     for (const c of [a, b, tab2]) c.ws.close();
     await new Promise((r) => setTimeout(r, 80));
 

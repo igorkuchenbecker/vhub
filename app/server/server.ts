@@ -9,6 +9,7 @@
 //   POST /api/profile/delete   {id, secret} -> {ok}
 //   POST /api/shop/me          {id, secret} -> {xp, points, owned}   (loja, ADR 0012)
 //   POST /api/shop/buy         {id, secret, item} -> {xp, points, owned} ou {error}
+//   POST /api/ranking          {id, secret, period?, hidden?} -> {top, mine, hidden}  (ADR 0013)
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -115,7 +116,10 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (o.msg.type !== "xp" || !o.to || !opts.profiles) continue;
       const pid = seatProfile.get(`${room.id}/${o.to}`);
       const snap = pid ? room.xpSnapshot(o.to) : undefined;
-      if (pid && snap) opts.profiles.saveXp(pid, snap, now());
+      if (pid && snap) {
+        opts.profiles.saveXp(pid, snap, now());
+        opts.profiles.logXp(pid, o.msg.amount, o.msg.reason, now());
+      }
     }
     const conns = sockets.get(room.id);
     if (!conns) return;
@@ -201,6 +205,11 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (!id) return json(res, 403, { error: "perfil não encontrado ou link de recuperação errado" });
       if (path === "/api/profile/load") return json(res, 200, store.get(id));
       if (path === "/api/shop/me") return json(res, 200, store.wallet(id));
+      if (path === "/api/ranking") {
+        if (typeof body.hidden === "boolean") store.setHidden(id, body.hidden);
+        const period = body.period === "dj" || body.period === "all" ? body.period : "week";
+        return json(res, 200, store.ranking(id, period, now()));
+      }
       if (path === "/api/shop/buy") {
         const r = store.buy(id, typeof body.item === "string" ? body.item : "", now());
         if (!r.ok) {
@@ -222,7 +231,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   function handleHttp(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete", "/api/shop/me", "/api/shop/buy"].includes(url.pathname)) {
+    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete", "/api/shop/me", "/api/shop/buy", "/api/ranking"].includes(url.pathname)) {
       return handleProfile(req, res, url.pathname);
     }
     if (req.method === "POST" && url.pathname === "/api/rooms") {

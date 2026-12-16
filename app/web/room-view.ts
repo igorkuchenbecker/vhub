@@ -21,6 +21,7 @@ import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { mountShop } from "./shop.ts";
+import { mountRanking } from "./ranking.ts";
 import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
@@ -102,6 +103,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
   profilePanel = mountProfilePanel(conn);
   const shop = mountShop(conn);
+  mountRanking();
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
@@ -413,6 +415,26 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("dj-join").title = conn.playlist.length === 0 ? "Adicione faixas à sua lista primeiro" : "";
     $("skip").hidden = !(r?.playback && (r.playback.djId === me || r.playback.request?.by === me || conn.isMod()));
     renderRequests();
+
+    // Placar da noite (ADR 0013): XP ganho nesta sala, desde que entrou. Some ao fechar a sala.
+    const scored = [...conn.members.values()].filter((m) => (m.roomXp ?? 0) > 0).sort((a, b) => (b.roomXp ?? 0) - (a.roomXp ?? 0)).slice(0, 5);
+    $("scoreboard").replaceChildren(
+      ...(scored.length
+        ? scored.map((m, i) => {
+            const li = document.createElement("li");
+            li.className = `score-row${m.id === me ? " me" : ""}`;
+            const pos = document.createElement("b");
+            pos.textContent = `${i + 1}`;
+            const label = document.createElement("span");
+            label.textContent = m.name + (m.id === me ? " (você)" : "");
+            const pts = document.createElement("span");
+            pts.className = "muted small";
+            pts.textContent = `${m.roomXp} XP${m.woots ? ` · ${m.woots} woot${m.woots > 1 ? "s" : ""}` : ""}`;
+            li.append(pos, avatarSvg(m.species, m.color, m.accessory, 24), label, pts);
+            return li;
+          })
+        : [Object.assign(document.createElement("li"), { className: "muted small", textContent: "Ninguém pontuou nesta sala ainda. XP vem de ficar ativo, woots na sua faixa e pedidos que tocam." })]),
+    );
 
     // Pessoas
     const people = [...conn.members.values()];
