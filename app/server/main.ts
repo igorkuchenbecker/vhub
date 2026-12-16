@@ -28,6 +28,8 @@ if (hostKey && hostKey.length < 8) {
   console.error("VHUB_HOST_KEY curta demais: use pelo menos 8 caracteres.");
   process.exit(1);
 }
+// VHUB_XP_RAPIDO=1: o XP de tempo vem a cada 10 s em vez de 5 min, para testar sem esperar.
+const xpFast = process.env.VHUB_XP_RAPIDO === "1";
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
@@ -36,9 +38,11 @@ const server = await startServer({
   ...(youtubeKey ? { searchVideos: youtubeSearch(youtubeKey) } : {}),
   ...(spotifyClientId ? { spotifyClientId } : {}),
   ...(hostKey ? { hostKey } : {}),
+  ...(xpFast ? { xpScale: 1 / 30 } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
+if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala viram 10 s.");
 if (isPublic) {
   console.log("Modo público: site pronto servido daqui; Twitch desligada.");
   console.log(`Chave de anfitrião (só você precisa dela, para criar salas): ${hostKey}`);

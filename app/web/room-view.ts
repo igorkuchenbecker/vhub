@@ -8,6 +8,7 @@ import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { wrapBubble } from "./speech.ts";
+import { levelInfo, XP_RULES, type XpReason } from "../shared/xp.ts";
 import { avatarSvg, button, fatal, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -122,6 +123,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function renderAll(): void {
     renderAvatars();
     renderTop();
+    renderXp();
     renderDj();
     renderVotes();
     renderPanels();
@@ -335,7 +337,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         const label = document.createElement("span");
         label.textContent = `${m.name}${m.id === me ? " (você)" : ""}`;
         li.append(label);
-        for (const tag of [m.role === "owner" ? "dono" : m.role === "mod" ? "moderação" : "", m.muted ? "silenciado" : "", m.status !== "listening" ? STATUS_PT[m.status] : ""]) {
+        for (const tag of [`nv ${levelInfo(m.xp ?? 0).level}`, m.role === "owner" ? "dono" : m.role === "mod" ? "moderação" : "", m.muted ? "silenciado" : "", m.status !== "listening" ? STATUS_PT[m.status] : ""]) {
           if (!tag) continue;
           const t = document.createElement("span");
           t.className = "tag";
@@ -355,6 +357,41 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         return li;
       }),
     );
+  }
+
+  // ---------- XP (ADR 0010): só da sessão; vem do tempo na sala com atividade, não do vídeo ----------
+
+  function renderXp(): void {
+    const xp = conn.me()?.xp ?? 0;
+    const { level, into, need } = levelInfo(xp);
+    $("my-level").textContent = `Nv ${level}`;
+    $("my-xp-fill").style.width = `${Math.round((into / need) * 100)}%`;
+    const label = `Nível ${level}: ${into} de ${need} XP para o próximo. XP desta sessão: ${xp}.`;
+    $("my-xp").setAttribute("aria-label", label);
+    $("my-xp").title = `${label} Você ganha ${XP_RULES.timeAmount} XP a cada 5 min na sala com mais gente, se falou, reagiu, votou ou andou nos últimos 10 min. Some ao sair da sala.`;
+  }
+
+  const XP_PT: Record<XpReason, string> = { time: "tempo na sala", woot: "woots na sua faixa", request: "seu pedido tocou" };
+
+  function onXp(amount: number, reason: XpReason, total: number): void {
+    const before = levelInfo(total - amount).level;
+    const after = levelInfo(total).level;
+    if (reason !== "time") systemLine(`+${amount} XP: ${XP_PT[reason]}.`);
+    if (after > before) {
+      systemLine(`Você subiu para o nível ${after}!`);
+      if (conn.memberId) reactBody(conn.memberId, "woot");
+    }
+    const me = conn.memberId;
+    const target = me && conn.room?.playback?.djId === me ? $<SVGGElement>("dj-slot").firstElementChild : me ? avatars.get(me)?.node : null;
+    if (!target) return;
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("class", "xp-pop");
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("x", "0");
+    t.setAttribute("y", "-74");
+    t.textContent = `+${amount} XP`;
+    target.append(t);
+    setTimeout(() => t.remove(), 2200);
   }
 
   function confirmKick(m: Member): boolean {
@@ -667,6 +704,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       case "react":
         showReaction(msg.memberId, msg.emoji);
         return;
+      case "xp":
+        onXp(msg.amount, msg.reason, msg.total);
+        break;
       case "moved":
       case "pong":
         return;

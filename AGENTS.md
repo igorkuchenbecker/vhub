@@ -39,6 +39,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-12 | Abrir para testes por túnel rápido da Cloudflare a partir do PC do Igor (sem conta, temporário), com a Twitch desligada no modo público. |
 | 2026-12-13 | Igor pediu tocar playlists do Spotify, com cada pessoa conectando a própria conta ([ADR 0007](docs/adr/0007-spotify-na-conta-de-cada-pessoa.md), PROPOSTA até o merge). |
 | 2026-12-15 | Igor pediu fila colaborativa com votos e reações ao vivo nos bichos; os pedidos entram no rodízio como a vez da sala ([ADR 0008](docs/adr/0008-pedidos-da-sala.md), PROPOSTA até o merge). |
+| 2026-12-16 | Igor pediu XP por tempo na sala, não por tempo vendo o vídeo; primeiro só da sessão, para testar, e depois perfil persistente com SQLite antes do XP guardado ([ADR 0010](docs/adr/0010-xp-por-tempo-na-sala.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
 Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;

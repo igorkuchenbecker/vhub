@@ -344,3 +344,11 @@ dialog.profile-modal::backdrop { background: rgba(5, 6, 26, .74); backdrop-filte
 .profile-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .profile-actions .primary { min-height: 42px; padding: 8px 20px; font-size: 15px; }
 
+
+/* XP da sessão (ADR 0010): nível e barra ao lado do perfil; "+2 XP" sobe da cabeça do bicho. */
+.xp-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--gold); white-space: nowrap; }
+.xp-chip b { font-weight: 700; }
+.xp-bar { width: 44px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.xp-bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .6s ease-out; }
+.xp-pop { font-size: 13px; font-weight: 700; fill: var(--gold); paint-order: stroke; stroke: rgba(0, 0, 0, .6); stroke-width: 3px; animation: rise 2.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .xp-pop { animation: none; } .xp-bar i { transition: none; } }
