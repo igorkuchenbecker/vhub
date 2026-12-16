@@ -22,6 +22,8 @@ import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { mountShop } from "./shop.ts";
 import { mountRanking } from "./ranking.ts";
+import { medalBadge } from "./medal.ts";
+import { medalFor, medalLabel } from "../shared/medals.ts";
 import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
@@ -429,7 +431,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
             label.textContent = m.name + (m.id === me ? " (você)" : "");
             const pts = document.createElement("span");
             pts.className = "muted small";
-            pts.textContent = `${m.roomXp} XP${m.woots ? ` · ${m.woots} woot${m.woots > 1 ? "s" : ""}` : ""}`;
+            pts.textContent = `${m.roomXp} XP${m.woots ? ` · ${m.woots} curtida${m.woots > 1 ? "s" : ""}` : ""}`;
             li.append(pos, avatarSvg(m.species, m.color, m.accessory, 24), label, pts);
             return li;
           })
@@ -446,6 +448,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         const label = document.createElement("span");
         label.textContent = `${m.name}${m.id === me ? " (você)" : ""}`;
         li.append(label);
+        if (medalFor(m.likes ?? 0)) li.append(medalBadge(m.likes ?? 0));
         for (const tag of [`nv ${levelInfo(m.xp ?? 0).level}`, m.role === "owner" ? "dono" : m.role === "mod" ? "moderação" : "", m.muted ? "silenciado" : "", m.status !== "listening" ? STATUS_PT[m.status] : ""]) {
           if (!tag) continue;
           const t = document.createElement("span");
@@ -480,12 +483,16 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("my-xp").title = `${label} Você ganha ${XP_RULES.timeAmount} XP a cada 5 min na sala com mais gente, se falou, reagiu, votou ou andou nos últimos 10 min. ${store.account() ? "Fica guardado no seu perfil salvo." : "Sem perfil salvo, some ao sair da sala."}`;
   }
 
+  /** Curtidas de cada pessoa na última mensagem, para notar medalha nova. */
+  const lastLikes = new Map<string, number>();
+
   const XP_PT: Record<XpReason, string> = { time: "tempo na sala", woot: "woots na sua faixa", request: "seu pedido tocou" };
 
   function onXp(amount: number, reason: XpReason, total: number): void {
     const before = levelInfo(total - amount).level;
     const after = levelInfo(total).level;
-    if (reason !== "time") systemLine(`+${amount} XP: ${XP_PT[reason]}.`);
+    // Woot já aparece na linha de curtidas.
+    if (reason === "request") systemLine(`+${amount} XP: ${XP_PT[reason]}.`);
     if (after > before) {
       systemLine(`Você subiu para o nível ${after}!`);
       if (conn.memberId) reactBody(conn.memberId, "woot");
@@ -795,17 +802,32 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     switch (msg.type) {
       case "welcome":
         prevVotes = msg.room.votes;
+        for (const m of msg.members) lastLikes.set(m.id, m.likes ?? 0);
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");
         if (conn.role === "owner") systemLine("Você é o dono desta sala. Só entra quem tem o código de convite: copie o link e mande para quem você chamar.");
         break;
       case "member-joined":
+        lastLikes.set(msg.member.id, msg.member.likes ?? 0);
         systemLine(`${msg.member.name} chegou`);
         break;
       case "member-left":
         systemLine("Alguém saiu da sala");
         break;
-      case "member":
+      case "member": {
+        // Medalha nova de curtidas (ADR 0015): todo mundo da sala vê.
+        const before = medalFor(lastLikes.get(msg.member.id) ?? 0);
+        const after = medalFor(msg.member.likes ?? 0);
+        lastLikes.set(msg.member.id, msg.member.likes ?? 0);
+        if (after > before) {
+          const who = msg.member.id === conn.memberId ? "Você ganhou" : `${msg.member.name} ganhou`;
+          systemLine(`🏅 ${who} a medalha de ${medalLabel(after)} curtidas!`);
+          reactBody(msg.member.id, "woot");
+        }
         refreshChatMember(msg.member);
+        break;
+      }
+      case "likes":
+        systemLine(`+${msg.count} curtida${msg.count > 1 ? "s" : ""} na sua faixa. Total: ${msg.total}.`);
         break;
       case "chat":
         chatLine(msg.memberId, conn.members.get(msg.memberId), msg.text);

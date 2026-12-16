@@ -137,8 +137,12 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   function deliver(room: Room, out: Out[]): void {
     for (const o of out) {
-      if (o.msg.type !== "xp" || !o.to || !opts.profiles) continue;
+      if ((o.msg.type !== "xp" && o.msg.type !== "likes") || !o.to || !opts.profiles) continue;
       const pid = seatProfile.get(`${room.id}/${o.to}`);
+      if (o.msg.type === "likes") {
+        if (pid) opts.profiles.addLikes(pid, o.msg.count, now());
+        continue;
+      }
       const snap = pid ? room.xpSnapshot(o.to) : undefined;
       if (pid && snap) {
         opts.profiles.saveXp(pid, snap, now());
@@ -231,7 +235,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (path === "/api/shop/me") return json(res, 200, store.wallet(id));
       if (path === "/api/ranking") {
         if (typeof body.hidden === "boolean") store.setHidden(id, body.hidden);
-        const period = body.period === "dj" || body.period === "all" ? body.period : "week";
+        const period = body.period === "dj" || body.period === "likes" || body.period === "all" ? body.period : "week";
         return json(res, 200, store.ranking(id, period, now()));
       }
       if (path === "/api/shop/buy") {
@@ -358,7 +362,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         // Pelo id da sala só volta quem já estava nela ou o dono; novatos precisam do link atual.
         if (!code && !room.canResume(resume) && !room.isOwnerKey(ownerKey)) return fail("link expirado");
         profileId = opts.profiles?.verify(msg.account) ?? null;
-        const r = room.join(msg.profile, now(), resume, ownerKey, profileId ? opts.profiles!.owned(profileId) : undefined);
+        const r = room.join(msg.profile, now(), resume, ownerKey, profileId ? opts.profiles!.owned(profileId) : undefined, profileId ? opts.profiles!.getLikes(profileId) : 0);
         if (!r.ok) return fail(r.reason === "full" ? "sala cheia" : "você foi removido desta sala");
         memberId = r.memberId;
         const seatKey = `${room.id}/${memberId}`;

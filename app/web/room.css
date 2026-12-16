@@ -397,6 +397,7 @@ dialog.shop-modal { width: min(720px, calc(100vw - 24px)); }
 .score-row b { color: var(--gold); text-align: center; }
 dialog.rank-modal { width: min(520px, calc(100vw - 24px)); }
 .rank-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.rank-tabs button { padding: 6px 12px; font-size: 14px; }
 .rank-tabs button[aria-selected="true"] { border-color: var(--gold); color: var(--gold); }
 .rank-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
 .rank-row { display: grid; grid-template-columns: 28px 40px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: #121633; border: 1px solid var(--line); }
@@ -407,3 +408,10 @@ dialog.rank-modal { width: min(520px, calc(100vw - 24px)); }
 .rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank-score { font-weight: 700; color: var(--gold); white-space: nowrap; }
 .rank-hide { display: flex; gap: 8px; align-items: center; }
+
+/* Medalhas de curtidas (ADR 0015) */
+.medal { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; border: 1px solid; }
+.medal-bronze { color: #ffb38a; border-color: rgba(255, 179, 138, .6); background: rgba(255, 179, 138, .1); }
+.medal-silver { color: #e3e7ff; border-color: rgba(227, 231, 255, .6); background: rgba(227, 231, 255, .1); }
+.medal-gold { color: var(--gold); border-color: rgba(255, 211, 107, .7); background: rgba(255, 211, 107, .12); }
+.medal-diamond { color: #8af3ff; border-color: rgba(138, 243, 255, .7); background: rgba(138, 243, 255, .12); box-shadow: 0 0 8px rgba(138, 243, 255, .3); }

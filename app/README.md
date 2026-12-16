@@ -162,6 +162,10 @@ continua na sala, mas não ouve.
 - **Ranking** (botão ao lado da Loja): Semana (desde segunda 0h de Brasília), DJ da semana (XP de woots)
   e Todos os tempos. Precisa do perfil salvo; dá para sair marcando "Não mostrar meu perfil no ranking".
 - Detalhes: [ADR 0013](../docs/adr/0013-placar-e-ranking.md).
+- **Curtidas e medalhas:** cada woot de outra pessoa numa faixa sua (como DJ, ou num pedido seu na vez
+  da sala) é uma curtida, guardada no perfil. Medalhas fixas em 10, 50, 100, 500, 1 mil, 5 mil, 10 mil…
+  aparecem na aba Pessoas e no ranking, e a sala inteira vê quando alguém ganha uma. Aba **Curtidas** no
+  ranking (desde sempre); **DJ da semana** conta curtidas da semana. [ADR 0015](../docs/adr/0015-curtidas-e-medalhas.md).
 
 ## Atualizar sem perder a sala
 

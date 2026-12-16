@@ -1,6 +1,7 @@
 // Placar da noite e ranking (ADR 0013).
 import { describe, expect, it } from "vitest";
 import type { Action, TrackInput } from "../shared/protocol.ts";
+import { MEDALS, medalFor, medalLabel, nextMedal } from "../shared/medals.ts";
 import { ProfileStore, weekStart } from "../server/profiles.ts";
 import { Room } from "../server/room.ts";
 
@@ -32,6 +33,8 @@ describe("ranking no banco", () => {
     db.logXp(a, 30, "time", now - 8 * DAY); // semana passada
     db.logXp(a, 4, "time", now);
     db.logXp(b, 10, "woot", now);
+    db.addLikes(b, 2, now);
+    db.addLikes(a, 7, now - 8 * DAY); // semana passada: conta no total, não no DJ da semana
     db.logXp(b, 2, "time", now);
     db.logXp(nameless, 50, "time", now);
 
@@ -42,7 +45,9 @@ describe("ranking no banco", () => {
     expect(week.top[1]?.equipped).toEqual({ head: "crown" });
     expect(JSON.stringify(week)).not.toContain(b); // nunca expõe o id de outra pessoa
 
-    expect(db.ranking(a, "dj", now).top.map((e) => [e.name, e.score])).toEqual([["Bia", 10]]);
+    expect(db.ranking(a, "dj", now).top.map((e) => [e.name, e.score])).toEqual([["Bia", 2]]);
+    expect(db.ranking(a, "likes", now).top.map((e) => [e.name, e.score, e.likes])).toEqual([["Ana", 7, 7], ["Bia", 2, 2]]);
+    expect(db.ranking(a, "likes", now).since).toBeNull();
     expect(db.ranking(a, "dj", now).mine).toBeNull();
     expect(db.ranking(a, "all", now).top.map((e) => [e.name, e.score])).toEqual([["Ana", 500], ["Bia", 100]]);
 
@@ -74,7 +79,36 @@ describe("placar da noite", () => {
     act(dj, { type: "join-djs" });
     act(b, { type: "vote", vote: "woot" }, 1_000);
     room.tick(60_000);
-    expect(room.member(dj)).toMatchObject({ roomXp: 5, woots: 1 });
+    expect(room.member(dj)).toMatchObject({ roomXp: 5, woots: 1, likes: 1 });
     expect(room.member(b)?.roomXp ?? 0).toBe(0);
+  });
+});
+
+describe("medalhas de curtidas", () => {
+  it("marcos 10, 50, 100, 500, 1 mil, 5 mil...", () => {
+    expect(MEDALS.slice(0, 8)).toEqual([10, 50, 100, 500, 1000, 5000, 10_000, 50_000]);
+    expect(medalFor(9)).toBe(0);
+    expect(medalFor(10)).toBe(10);
+    expect(medalFor(499)).toBe(100);
+    expect(medalFor(5000)).toBe(5000);
+    expect(nextMedal(0)).toBe(10);
+    expect(nextMedal(100)).toBe(500);
+    expect(medalLabel(5000)).toBe("5 mil");
+    expect(medalLabel(1_000_000)).toBe("1 mi");
+  });
+
+  it("curtida vai para quem pediu na vez da sala e começa do total guardado", () => {
+    const catalog = new Map([["click-60", { title: "Cliques", duration: 60_000 }]]);
+    const room = new Room({ id: "r", kind: "music", code: "c", ownerKey: "k", catalog, random: () => 0.5 }, 0);
+    const a = room.join({ ...PROFILE, name: "Ana" }, 0, undefined, undefined, undefined, 49);
+    const b = room.join({ ...PROFILE, name: "Bia" }, 0);
+    if (!a.ok || !b.ok) throw new Error("join");
+    expect(a.out[0]?.msg).toMatchObject({ type: "member-joined", member: { likes: 49 } });
+    room.act(a.memberId, "r1", undefined, { type: "request-track", track: { provider: "local", source: "click-60", title: "x", duration: 1 } }, 0);
+    room.act(b.memberId, "v1", undefined, { type: "vote", vote: "woot" }, 1_000);
+    room.act(a.memberId, "v2", undefined, { type: "vote", vote: "woot" }, 1_000); // o próprio não conta
+    const out = room.tick(60_000);
+    expect(out.find((o) => o.to === a.memberId && o.msg.type === "likes")?.msg).toEqual({ type: "likes", count: 1, total: 50 });
+    expect(medalFor(room.member(a.memberId)?.likes ?? 0)).toBe(50);
   });
 });
