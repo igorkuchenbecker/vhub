@@ -647,7 +647,7 @@ export class Room {
 
   private spawnPoint(): { x: number; y: number } {
     for (let i = 0; i < 20; i++) {
-      const p = clampDestination(120 + this.random() * 720, 140 + this.random() * 200);
+      const p = clampDestination(120 + this.random() * 720, 190 + this.random() * 170);
       if (p) return p;
     }
     return { x: 480, y: 300 };

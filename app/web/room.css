@@ -71,36 +71,24 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .screen-idle i:nth-child(3n) { background: linear-gradient(180deg, #ff9adf, #ff4fd8); box-shadow: 0 0 12px rgba(255, 79, 216, .5); }
 .screen-idle.paused i { animation-play-state: paused; opacity: .35; }
 @keyframes viz { from { height: 15%; } to { height: 100%; } }
-#scene { display: block; flex: 1 1 0; min-height: 120px; width: 100%; cursor: pointer; }
+/* A cena ocupa a moldura inteira, atrás do telão: a arte da pista é o fundo da sala (web/scene-art.ts).
+   viewBox com a pista embaixo (y 0 a 440) e a parede do telão em cima, sempre ancorada no pé da moldura. */
+.tv { position: relative; background-color: #1e213e; }
+#scene { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: pointer; }
+.tv > .screen { z-index: 1; }
 #scene:focus-visible { outline: 3px solid var(--neon); outline-offset: -3px; }
 /* Cena: tudo vetor (SVG), suavizado pelo navegador; texto com contorno para ler sobre o piso. */
 #scene { shape-rendering: geometricPrecision; text-rendering: geometricPrecision; }
-.tile { fill: #1a1244; }
-.tile.alt { fill: #241a5e; }
-.tile.lit.pink { fill: #6a2a9a; animation: tile-pink 3.2s ease-in-out infinite; }
-.tile.lit.cyan { fill: #1f4f8f; animation: tile-cyan 3.6s ease-in-out infinite; }
-@keyframes tile-pink { 0%, 100% { fill: #3a1f7a; } 50% { fill: #b03ab8; } }
-@keyframes tile-cyan { 0%, 100% { fill: #1f3577; } 50% { fill: #1f9fc0; } }
-.grout line { stroke: #6b5cff; stroke-opacity: .28; stroke-width: 1.2; }
 .pool { animation: pool 6s ease-in-out infinite alternate; }
 .pool.alt { animation-duration: 7.5s; animation-direction: alternate-reverse; }
 @keyframes pool { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
-.beam { mix-blend-mode: screen; }
-.beam > g { animation: sway 5s ease-in-out infinite alternate; transform-box: view-box; }
-.beam.b2 > g { animation-duration: 6.2s; animation-direction: alternate-reverse; }
-.beam.b3 > g { animation-duration: 4.4s; }
-.beam.b4 > g { animation-duration: 5.6s; animation-direction: alternate-reverse; }
-@keyframes sway { from { rotate: -10deg; } to { rotate: 10deg; } }
-.neon-strip { animation: neon 2.4s ease-in-out infinite alternate; }
-@keyframes neon { from { stroke: #ff4fd8; } to { stroke: #3cf2ff; } }
-.app.playing .woofer { animation: thump .5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
-@keyframes thump { from { scale: 1; } to { scale: 1.12; } }
 .move-mark { fill: none; stroke: #ffd36b; stroke-width: 2.5; animation: mark .7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
 @keyframes mark { from { opacity: 1; scale: .4; } to { opacity: 0; scale: 1.3; } }
 .name-pill { fill: rgba(10, 8, 30, .72); stroke: rgba(255, 255, 255, .14); stroke-width: 1; }
 .me .name-pill { stroke: #ffd36b; stroke-opacity: .8; }
 .name-label { font: 600 11px system-ui, "Segoe UI", sans-serif; fill: #f1f2ff; letter-spacing: .01em; }
 .dj-label { font: 800 11px system-ui, "Segoe UI", sans-serif; fill: #3cf2ff; letter-spacing: .08em; text-transform: uppercase; }
+.dj-plate:has(#dj-name:empty) { display: none; }
 .me .name-label { fill: var(--gold); }
 .away { opacity: .45; }
 .char .bob { transform-box: fill-box; transform-origin: 50% 100%; animation: breathe 2.6s ease-in-out infinite; }
@@ -255,7 +243,6 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
   .app .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; }
   .app:not(.live) .now { flex: 1 1 135px; min-width: 0; overflow-wrap: anywhere; }
   .app:not(.live) .stage-wrap { padding-inline: 10px; }
-  .app:not(.live) #scene { min-height: 90px; }
   .app:not(.live) .screen:has(.screen-cta:not([hidden])) { min-height: 110px; width: min(220px, 100%); }
   .app:not(.live) .screen-cta { gap: 4px; padding: 4px; }
   .app:not(.live) .screen-cta p { font-size: 14px; }
@@ -270,7 +257,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
   .profile-preview { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bob, .screen-idle i, .reaction, .tile, .pool, .beam > g, .neon-strip, .woofer, .char .tail, .char .arm, .char .ear { animation: none !important; }
+  .bob, .screen-idle i, .reaction, .pool, .char .tail, .char .arm, .char .ear { animation: none !important; }
 }
 
 .yt-holder { position: absolute; inset: 0; }

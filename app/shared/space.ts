@@ -8,12 +8,17 @@ export interface RoomBounds {
   blocked: { x: number; y: number; w: number; h: number }[];
 }
 
+/**
+ * Até aqui, a arte de fundo mostra o palco, a mesa do DJ, as caixas de som e os camarotes
+ * (web/scene-art.ts). Com o raio do boneco, ninguém pisa acima de FLOOR_TOP + AVATAR_RADIUS.
+ */
+export const FLOOR_TOP = 150;
+
 export const DEFAULT_BOUNDS: RoomBounds = {
   width: 960,
   height: 440,
   blocked: [
-    { x: 330, y: 0, w: 300, h: 124 }, // palco com a cabine de DJ
-    { x: 40, y: 330, w: 230, h: 110 }, // sofá (com folga atrás para o nome de quem passa não sumir)
+    { x: 0, y: 0, w: 960, h: FLOOR_TOP }, // fundo da pista: palco, cabine de DJ e caixas de som
   ],
 };
 

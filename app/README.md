@@ -154,7 +154,7 @@ continua na sala, mas não ouve.
 | --- | --- |
 | `shared/` | Protocolo, validação, relógio, sincronia e espaço da sala. Usado pelo servidor e pelo navegador. |
 | `server/` | Servidor HTTP + WebSocket, registro de salas em memória, regras da sala (`room.ts`). |
-| `web/` | Cliente: início, escolha de personagem, cena SVG, cabine, painéis e chat. |
+| `web/` | Cliente: início, escolha de personagem, cena SVG, cabine, painéis e chat. A arte de fundo da sala fica em `web/public/art/`; origem e licença em `web/ARTE.md`. |
 | `measure/` | Scripts de navegador para fumaça e medição (Playwright à parte). |
 | `scripts/` | `gen-audio.ts` gera as faixas de teste do catálogo local (feitas pelo vhub). |
 | `test/` | Testes com vitest; `server.test.ts` sobe o servidor de verdade. |
