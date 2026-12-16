@@ -163,6 +163,16 @@ continua na sala, mas não ouve.
   e Todos os tempos. Precisa do perfil salvo; dá para sair marcando "Não mostrar meu perfil no ranking".
 - Detalhes: [ADR 0013](../docs/adr/0013-placar-e-ranking.md).
 
+## Atualizar sem perder a sala
+
+- As salas ficam guardadas no mesmo `app/data/vhub.db` dos perfis. Para atualizar: **Ctrl+C** no
+  terminal do `npm.cmd run public`, `git pull`, `npm.cmd run public` de novo. **Deixe o `cloudflared`
+  aberto** no outro terminal, senão o endereço muda.
+- Quem estava na sala vê "Reconectando…" e volta sozinho, no mesmo link, na mesma vaga e na mesma vez
+  da fila, se o servidor voltar em até 3 min. Se o site mudou, a página recarrega sozinha.
+- Salas guardadas há mais de 24 h não voltam. Para não guardar salas: `VHUB_SALAS=off`.
+- Detalhes: [ADR 0014](../docs/adr/0014-sala-que-sobrevive-ao-reinicio.md).
+
 ## Perfil salvo (sem e-mail)
 
 - Ao abrir o vhub, o navegador ganha um perfil anônimo no servidor: nome e bicho ficam salvos em
