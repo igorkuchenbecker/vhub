@@ -2,8 +2,12 @@
 // para ser testável. Cada operação devolve as mensagens que o servidor deve enviar.
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  DEFAULT_SKIP_VOTE,
+  MAX_PAUSE_MS,
   REACTIONS,
   ROOM_DJ,
+  SKIP_VOTE_DELAY_MS,
+  SKIP_VOTE_JOIN_AGE_MS,
   type Action,
   type LiveChannel,
   type Member,
@@ -15,11 +19,25 @@ import {
   type RoomKind,
   type RoomState,
   type ServerMessage,
+  type SkipVoteSettings,
   type SongRequest,
   type Track,
 } from "../shared/protocol.ts";
+import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
 import { clampDestination, positionAt } from "../shared/space.ts";
-import { cleanChat, cleanProfile, cleanTitle, cleanTrackInput, MAX_PLAYLIST, MAX_REQUESTS, MAX_REQUESTS_PER_MEMBER, validateProfile, validDuration, validLiveChannel } from "../shared/validate.ts";
+import {
+  cleanChat,
+  cleanProfile,
+  cleanTitle,
+  cleanTrackInput,
+  MAX_PLAYLIST,
+  MAX_REQUESTS,
+  MAX_REQUESTS_PER_MEMBER,
+  validateProfile,
+  validateSkipVoteSettings,
+  validDuration,
+  validLiveChannel,
+} from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
@@ -90,6 +108,8 @@ export class Room {
   private lastTurn: "dj" | "room" = "room";
   private live: LiveChannel | null = null;
   private votes = { woot: new Set<string>(), meh: new Set<string>() };
+  private skipVotes = new Set<string>();
+  private skipVote: SkipVoteSettings = { ...DEFAULT_SKIP_VOTE };
   private seats = new Map<string, Seat>();
   private kicked = new Set<string>();
   private seen = new Set<string>();
@@ -112,9 +132,11 @@ export class Room {
     return {
       kind: this.kind,
       version: this.version,
-      playback: this.playback,
+      playback: this.playback ? { ...this.playback, ...(this.playback.paused ? { paused: { ...this.playback.paused } } : {}) } : null,
       djQueue: [...this.djQueue],
       votes: { woot: [...this.votes.woot], meh: [...this.votes.meh] },
+      skipVotes: [...this.skipVotes],
+      skipVote: { ...this.skipVote },
       requests: this.requests.map((r) => ({ ...r, votes: [...r.votes] })),
       live: this.live,
     };
@@ -191,6 +213,7 @@ export class Room {
       role,
       status: "listening",
       muted: false,
+      joinedAt: now,
       x: spot.x,
       y: spot.y,
       fromX: spot.x,
@@ -209,7 +232,9 @@ export class Room {
     s.awaySince = now;
     s.member.status = "away";
     if (this.connectedCount() === 0) this.lastActive = now;
-    return [{ to: null, msg: { type: "member", member: { ...s.member } } }];
+    const out: Out[] = [{ to: null, msg: { type: "member", member: { ...s.member } } }];
+    this.recheckSkipVotes(now, out, this.skipVotes.delete(memberId));
+    return out;
   }
 
   /** Chamado periodicamente: termina faixas e remove quem passou do prazo de volta. */
@@ -219,8 +244,13 @@ export class Room {
     for (const s of [...this.seats.values()]) {
       if (!s.connected && now - s.awaySince >= RECONNECT_GRACE) out.push(...this.removeMember(s.member.id, now));
     }
-    const pb = this.playback;
-    if (pb && now >= pb.startedAt + pb.track.duration) {
+    let pb = this.playback;
+    if (pb?.paused && now >= pb.paused.until) {
+      this.resumePlayback(pb.paused.until);
+      out.push(this.roomOut());
+      pb = this.playback;
+    }
+    if (pb && !pb.paused && now >= pb.startedAt + pb.track.duration) {
       this.finishCurrent(true);
       this.startNext(pb.startedAt + pb.track.duration, out);
       out.push(this.roomOut());
@@ -343,8 +373,13 @@ export class Room {
         if (!pb || !this.canReportMeta(pb, memberId)) return reject("forbidden");
         if (pb.track.id !== action.trackId || pb.track.durationKnown || !validDuration(action.duration)) return reject("invalid");
         const title = cleanTitle(action.title);
-        const fix = (t: Track): Track => ({ ...t, duration: Math.round(action.duration), durationKnown: true, ...(title ? { title } : {}) });
-        this.playback = { ...pb, track: fix(pb.track) };
+        const duration = Math.round(action.duration);
+        const fix = (t: Track): Track => ({ ...t, duration, durationKnown: true, ...(title ? { title } : {}) });
+        this.playback = {
+          ...pb,
+          track: fix(pb.track),
+          ...(pb.paused ? { paused: { ...pb.paused, position: Math.min(pb.paused.position, duration) } } : {}),
+        };
         this.version++;
         if (pb.request) return { out: [this.roomOut()], disconnect: [] };
         seat.playlist = seat.playlist.map((t) => (t.id === pb.track.id ? fix(t) : t));
@@ -356,6 +391,50 @@ export class Room {
         this.votes.woot.delete(memberId);
         this.votes.meh.delete(memberId);
         this.votes[action.vote].add(memberId);
+        return { out: [this.roomOut()], disconnect: [] };
+      }
+      case "vote-skip": {
+        if (!music) return reject("wrong-room-kind");
+        if (!this.skipVote.enabled) return reject("unavailable");
+        if (!this.playback) return reject("invalid");
+        if (this.skipVotes.has(memberId)) {
+          this.skipVotes.delete(memberId);
+          return { out: [this.roomOut()], disconnect: [] };
+        }
+        if (me.status !== "listening") return reject("invalid");
+        if (now - me.joinedAt < SKIP_VOTE_JOIN_AGE_MS) return reject("invalid");
+        if (expectedPosition(this.playback, now) < SKIP_VOTE_DELAY_MS) return reject("invalid");
+        this.skipVotes.add(memberId);
+        const out: Out[] = [];
+        this.maybeSkipByVotes(now, out);
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
+      }
+      case "set-skip-vote": {
+        if (!music) return reject("wrong-room-kind");
+        if (me.role !== "owner") return reject("forbidden");
+        const next = validateSkipVoteSettings(action, this.skipVote);
+        if (!next) return reject("invalid");
+        this.skipVote = next;
+        const out: Out[] = [];
+        if (!next.enabled) this.skipVotes.clear();
+        else if (this.playback && expectedPosition(this.playback, now) >= SKIP_VOTE_DELAY_MS) this.maybeSkipByVotes(now, out);
+        out.push(this.roomOut());
+        return { out, disconnect: [] };
+      }
+      case "pause-room": {
+        if (!music) return reject("wrong-room-kind");
+        if (me.role !== "owner") return reject("forbidden");
+        if (!this.playback || typeof action.paused !== "boolean") return reject("invalid");
+        if (action.paused) {
+          if (this.playback.paused) return reject("invalid");
+          const position = expectedPosition(this.playback, now);
+          this.playback = { ...this.playback, paused: { at: now, position, until: now + MAX_PAUSE_MS, by: memberId } };
+          this.version++;
+          return { out: [this.roomOut()], disconnect: [] };
+        }
+        if (!this.playback.paused) return reject("invalid");
+        this.resumePlayback(now);
         return { out: [this.roomOut()], disconnect: [] };
       }
       case "request-track": {
@@ -433,7 +512,9 @@ export class Room {
       case "status": {
         if (action.status !== "listening" && action.status !== "away" && action.status !== "cant-play") return reject("invalid");
         me.status = action.status;
-        return { out: [this.memberOut(me)], disconnect: [] };
+        const out: Out[] = [this.memberOut(me)];
+        this.recheckSkipVotes(now, out, action.status !== "listening" && this.skipVotes.delete(memberId));
+        return { out, disconnect: [] };
       }
       case "update-profile": {
         const next = validateProfile(action.profile);
@@ -555,6 +636,7 @@ export class Room {
     const pb = this.playback;
     if (!pb) return;
     this.playback = null;
+    this.skipVotes.clear();
     if (requeueDj && this.seats.has(pb.djId) && !this.djQueue.includes(pb.djId)) this.djQueue.push(pb.djId);
     this.version++;
   }
@@ -566,6 +648,7 @@ export class Room {
    */
   private startNext(at: number, out: Out[]): void {
     this.votes = { woot: new Set(), meh: new Set() };
+    this.skipVotes.clear();
     if (this.requests.length > 0 && (this.lastTurn === "dj" || this.djQueue.length === 0)) {
       this.playRequest(at);
       return;
@@ -605,6 +688,52 @@ export class Room {
     this.requests.sort((a, b) => b.votes.length - a.votes.length || a.at - b.at);
   }
 
+  private activeListenerCount(): number {
+    let n = 0;
+    for (const s of this.seats.values()) if (s.connected && s.member.status === "listening") n++;
+    return n;
+  }
+
+  private pruneSkipVotes(): boolean {
+    let changed = false;
+    for (const id of [...this.skipVotes]) {
+      const s = this.seats.get(id);
+      if (!s || !s.connected || s.member.status !== "listening") {
+        this.skipVotes.delete(id);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private maybeSkipByVotes(now: number, out: Out[]): boolean {
+    if (!this.skipVote.enabled || !this.playback) return false;
+    this.pruneSkipVotes();
+    const needed = skipVotesNeeded(this.activeListenerCount(), this.skipVote);
+    if (this.skipVotes.size < needed) return false;
+    this.finishCurrent(true);
+    this.startNext(now, out);
+    return true;
+  }
+
+  /**
+   * Quando sai alguém ou alguém deixa de ouvir, a meta de votos pode cair abaixo dos votos que
+   * já existem: reavalia na hora, em vez de esperar um voto novo. Envia o estado da sala uma vez
+   * se a faixa pulou ou se `changed` diz que algo já mudou.
+   */
+  private recheckSkipVotes(now: number, out: Out[], changed: boolean): void {
+    const skipped = this.skipVotes.size > 0 && this.maybeSkipByVotes(now, out);
+    if (skipped || changed) out.push(this.roomOut());
+  }
+
+  private resumePlayback(at: number): void {
+    const pb = this.playback;
+    if (!pb?.paused) return;
+    const { paused, ...rest } = pb;
+    this.playback = { ...rest, startedAt: at - paused.position };
+    this.version++;
+  }
+
   /**
    * Duração real de um vídeo: informa o DJ; num pedido, quem pediu. Se quem pediu não estiver
    * conectado, qualquer pessoa conectada informa (senão a faixa ficaria com a duração provisória).
@@ -624,6 +753,12 @@ export class Room {
     if (wasPlaying || inQueue) this.leaveBooth(memberId, now, out);
     this.seats.delete(memberId);
     let hadVote = this.votes.woot.delete(memberId) || this.votes.meh.delete(memberId);
+    const hadSkipVote = this.skipVotes.delete(memberId);
+    let resumedFromPause = false;
+    if (this.playback?.paused && (this.playback.paused.by === memberId || ![...this.seats.values()].some((seat) => seat.member.role === "owner"))) {
+      this.resumePlayback(now);
+      resumedFromPause = true;
+    }
     for (const r of this.requests) {
       const i = r.votes.indexOf(memberId);
       if (i >= 0 && r.by !== memberId) {
@@ -633,7 +768,7 @@ export class Room {
     }
     if (hadVote) this.sortRequests();
     out.push({ to: null, msg: { type: "member-left", memberId } });
-    if (wasPlaying || inQueue || hadVote) out.push(this.roomOut());
+    this.recheckSkipVotes(now, out, wasPlaying || inQueue || hadVote || hadSkipVote || resumedFromPause);
     return out;
   }
 

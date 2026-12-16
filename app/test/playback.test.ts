@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { expectedPosition } from "../shared/playback.ts";
+import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
+import { DEFAULT_SKIP_VOTE } from "../shared/protocol.ts";
 import { parseVideoId } from "../web/youtube.ts";
 
 const pb = { djId: "a", startedAt: 10_000, track: { id: "t", title: "x", duration: 60_000, provider: "local" as const, source: "click-60", durationKnown: true } };
@@ -9,6 +10,25 @@ describe("posição esperada", () => {
     expect(expectedPosition(pb, 9_000)).toBe(0);
     expect(expectedPosition(pb, 25_000)).toBe(15_000);
     expect(expectedPosition(pb, 999_000)).toBe(60_000);
+  });
+
+  it("congela na posição pausada enquanto houver pausa", () => {
+    const paused = { ...pb, paused: { at: 30_000, position: 20_000, until: 330_000, by: "a" } };
+    expect(expectedPosition(paused, 30_000)).toBe(20_000);
+    expect(expectedPosition(paused, 200_000)).toBe(20_000);
+    expect(expectedPosition({ ...pb, paused: { at: 0, position: 99_000, until: 10_000, by: "a" } }, 5_000)).toBe(60_000);
+  });
+});
+
+describe("votos necessários para pular", () => {
+  it("exige o mínimo absoluto e a fração dos ouvintes ativos", () => {
+    expect(skipVotesNeeded(1, DEFAULT_SKIP_VOTE)).toBe(3);
+    expect(skipVotesNeeded(4, DEFAULT_SKIP_VOTE)).toBe(3);
+    expect(skipVotesNeeded(6, DEFAULT_SKIP_VOTE)).toBe(3);
+    expect(skipVotesNeeded(7, DEFAULT_SKIP_VOTE)).toBe(4);
+    expect(skipVotesNeeded(10, DEFAULT_SKIP_VOTE)).toBe(5);
+    expect(skipVotesNeeded(5, { enabled: true, ratio: 0.6, minVotes: 2 })).toBe(3);
+    expect(skipVotesNeeded(3, { enabled: true, ratio: 0.4, minVotes: 2 })).toBe(2);
   });
 });
 
