@@ -21,6 +21,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage, type VideoSearchResult } from "../shared/protocol.ts";
 import { LOCAL_CATALOG } from "./catalog.ts";
 import type { ProfileStore } from "./profiles.ts";
+import type { RoomStore } from "./room-store.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
 import { sameSecret, type LocalTrackInfo, type Out, type Room } from "./room.ts";
@@ -55,6 +56,15 @@ export interface ServerOptions {
   hostKey?: string;
   /** Perfis que duram (SQLite). Sem isso, o perfil vive só no navegador, como antes. */
   profiles?: ProfileStore;
+  /** Salas que sobrevivem ao reinício (ADR 0014). Sem isso, reiniciar apaga as salas, como antes. */
+  rooms?: RoomStore;
+  /** De quanto em quanto tempo (ms) grava as salas que mudaram. Padrão 3 s. */
+  saveMs?: number;
+  /**
+   * Versão do site servido. Vai no welcome: o navegador que conectou a uma versão e reconecta a
+   * outra recarrega a página sozinho, para pegar o site novo depois de uma atualização.
+   */
+  build?: string;
 }
 
 
@@ -91,6 +101,8 @@ export interface RunningServer {
   http: Server;
   registry: Registry;
   url: string;
+  /** Quantas salas voltaram do disco ao subir. */
+  restored: number;
   close(): Promise<void>;
 }
 
@@ -99,6 +111,18 @@ const MAX_BODY = 1024;
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const now = opts.now ?? Date.now;
   const registry = new Registry(opts.catalog ?? LOCAL_CATALOG, opts.xpScale);
+  const restored = opts.rooms ? opts.rooms.load(now()).filter((snap) => registry.restore(snap, now())).length : 0;
+  function saveRooms(): void {
+    if (!opts.rooms) return;
+    const t = now();
+    for (const room of registry.all()) {
+      try {
+        opts.rooms.save(room.snapshot(), t);
+      } catch (err) {
+        console.error(`Não consegui guardar a sala ${room.id}:`, err);
+      }
+    }
+  }
   /** Sockets por sala e por membro. */
   const sockets = new Map<string, Map<string, WebSocket>>();
   const createLimits = new Map<string, RateLimiter>();
@@ -359,7 +383,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         const old = conns.get(memberId);
         conns.set(memberId, ws);
         if (old && old !== ws) old.close(4000, "conectado em outra aba");
-        sendNow(room.welcome(memberId, now()));
+        sendNow({ ...room.welcome(memberId, now()), ...(opts.build ? { build: opts.build } : {}) });
         deliver(room, [...r.out, ...xpOut]);
         return;
       }
@@ -408,10 +432,14 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const timer = setInterval(() => {
     const t = now();
     for (const room of registry.all()) deliver(room, room.tick(t));
-    for (const id of registry.sweep(t)) sockets.delete(id);
+    for (const id of registry.sweep(t)) {
+      sockets.delete(id);
+      opts.rooms?.delete(id);
+    }
     if (createLimits.size > 10_000) createLimits.clear();
     if (profileLimits.size > 10_000) profileLimits.clear();
   }, opts.tickMs ?? 250);
+  const saveTimer = opts.rooms ? setInterval(saveRooms, opts.saveMs ?? 3_000) : undefined;
 
   return new Promise((resolve) => {
     http.listen(opts.port ?? 8787, opts.host ?? "127.0.0.1", () => {
@@ -419,10 +447,13 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       resolve({
         http,
         registry,
+        restored,
         url: `http://${addr.address}:${addr.port}`,
         close: () =>
           new Promise<void>((done) => {
             clearInterval(timer);
+            clearInterval(saveTimer);
+            saveRooms(); // antes de derrubar as conexões, para ninguém aparecer como "saiu"
             for (const c of wss.clients) c.terminate();
             wss.close(() => http.close(() => done()));
           }),

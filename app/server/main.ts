@@ -1,8 +1,10 @@
 // Ponto de entrada: `npm run server` (desenvolvimento) ou `npm run public` (site pronto + túnel).
 // Porta em PORT (padrão 8787). Com --public: serve dist/, desliga a Twitch e confia no túnel.
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ProfileStore } from "./profiles.ts";
+import { RoomStore } from "./room-store.ts";
 import { newSecret } from "./room.ts";
 import { startServer } from "./server.ts";
 import { youtubeSearch } from "./youtube-search.ts";
@@ -34,6 +36,10 @@ const xpFast = process.env.VHUB_XP_RAPIDO === "1";
 // Perfis que duram (ADR 0011): SQLite em app/data/vhub.db, ou no caminho de VHUB_DB. VHUB_DB=off desliga.
 const dbPath = process.env.VHUB_DB?.trim() || fileURLToPath(new URL("../data/vhub.db", import.meta.url));
 const profiles = dbPath === "off" ? undefined : new ProfileStore(dbPath);
+// Salas que sobrevivem ao reinício (ADR 0014), no mesmo arquivo. VHUB_SALAS=off desliga.
+const rooms = dbPath === "off" || process.env.VHUB_SALAS === "off" ? undefined : new RoomStore(dbPath);
+// Versão do site pronto: o index.html muda a cada build (aponta para os arquivos com hash).
+const build = isPublic ? createHash("sha256").update(readFileSync(`${dist}/index.html`)).digest("base64url").slice(0, 12) : undefined;
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
@@ -44,9 +50,12 @@ const server = await startServer({
   ...(hostKey ? { hostKey } : {}),
   ...(xpFast ? { xpScale: 1 / 30 } : {}),
   ...(profiles ? { profiles } : {}),
+  ...(rooms ? { rooms } : {}),
+  ...(build ? { build } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
+console.log(rooms ? `Salas guardadas no mesmo arquivo: ${server.restored} sala(s) voltaram e esperam as pessoas reconectarem.` : "Salas não são guardadas: reiniciar apaga as salas.");
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala viram 10 s.");
 if (isPublic) {
@@ -55,6 +64,15 @@ if (isPublic) {
   console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);
 }
 
-for (const sig of ["SIGINT", "SIGTERM"] as const) {
-  process.on(sig, () => void server.close().then(() => process.exit(0)));
+// Ctrl+C, fechar a janela do terminal (SIGHUP no Windows) ou Ctrl+Break: guarda as salas e sai.
+let closing = false;
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) {
+  process.on(sig, () => {
+    if (closing) return;
+    closing = true;
+    void server.close().then(() => {
+      rooms?.close();
+      process.exit(0);
+    });
+  });
 }

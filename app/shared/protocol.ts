@@ -266,6 +266,8 @@ export type ServerMessage =
       playlist: Track[];
       /** Só para o dono: código atual do link da sala. */
       code?: string;
+      /** Versão do site no servidor (ADR 0014): se mudou desde que a página abriu, o navegador recarrega. */
+      build?: string;
     }
   | { type: "pong"; t0: number; ts: number }
   | { type: "room"; room: RoomState }

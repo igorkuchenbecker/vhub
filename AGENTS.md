@@ -8,7 +8,8 @@ do projeto; em caso de dúvida, pergunte ao Igor.
 **Implementation (Modo 04)**: protótipo em `app/`, em 4 PRs (regras da sala; cliente e cena;
 reprodução local e YouTube; sala de live com YouTube e Twitch), mais o Spotify na conta de cada pessoa
 ([ADR 0007](docs/adr/0007-spotify-na-conta-de-cada-pessoa.md)). Sem hospedagem nem contas com e-mail; o único banco é o SQLite dos perfis anônimos
-([ADR 0011](docs/adr/0011-perfil-que-dura.md));
+([ADR 0011](docs/adr/0011-perfil-que-dura.md)), que também guarda as salas entre reinícios
+([ADR 0014](docs/adr/0014-sala-que-sobrevive-ao-reinicio.md));
 dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetura:
 `docs/ARCHITECTURE.md`. Decisões: `docs/adr/`. Os PoCs descartáveis seguem em `poc/` só como referência.
 
@@ -45,6 +46,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-16 | Igor escolheu perfil persistente antes do XP guardado: chave anônima e SQLite via `node:sqlite` ([ADR 0011](docs/adr/0011-perfil-que-dura.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu cosméticos com slots, loja, placar e ranking: loja com pontos do XP, preço fixo, sem dinheiro real ([ADR 0012](docs/adr/0012-cosmeticos-e-loja.md), PROPOSTA até o merge). |
 | 2026-12-16 | Placar da noite por sala e ranking do servidor (semana, DJ da semana, todos os tempos), com opção de ficar de fora e sem prêmio por posição ([ADR 0013](docs/adr/0013-placar-e-ranking.md), PROPOSTA até o merge). |
+| 2026-12-16 | Igor pediu que a sala sobreviva ao reinício do servidor: salas guardadas no mesmo SQLite, reconexão automática no mesmo link ([ADR 0014](docs/adr/0014-sala-que-sobrevive-ao-reinicio.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu ranking obrigatório de curtidas recebidas com medalhas fixas 10, 50, 100, 500, 1000, 5000…: curtida = woot de outra pessoa na faixa (DJ ou pedido), guardada no perfil; DJ da semana passa a contar curtidas ([ADR 0015](docs/adr/0015-curtidas-e-medalhas.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
