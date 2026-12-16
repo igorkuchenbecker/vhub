@@ -122,6 +122,17 @@ describe("XP que vem dos outros", () => {
     expect(xp.requestPlayed(62 * MIN)).toBe(10);
   });
 
+  it("o teto do dia continua valendo ao voltar com o perfil salvo, e zera no dia seguinte", () => {
+    const midnight = 3 * 60 * MIN;
+    const first = new SeatXp(midnight);
+    first.wooted(100, midnight);
+    const back = new SeatXp(midnight + 60 * MIN);
+    back.restore(first.snapshot());
+    expect(back.total).toBe(XP_RULES.dailyCap);
+    expect(back.wooted(1, midnight + 60 * MIN)).toBe(0);
+    expect(back.wooted(1, midnight + 24 * 60 * MIN)).toBe(XP_RULES.wootAmount);
+  });
+
   it("nada passa do teto diário de 300", () => {
     const xp = new SeatXp(0);
     expect(xp.wooted(100, 0)).toBe(XP_RULES.dailyCap);

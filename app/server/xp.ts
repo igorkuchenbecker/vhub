@@ -2,6 +2,14 @@
 // Só o servidor dá XP; o cliente nunca informa quanto ganhou.
 import { XP_RULES, xpDay, type XpReason } from "../shared/xp.ts";
 
+/** O que fica guardado no perfil que dura (ADR 0011): total e tetos do dia, para valerem entre visitas. */
+export interface XpSnapshot {
+  total: number;
+  day: number;
+  today: number;
+  timeToday: number;
+}
+
 export class SeatXp {
   total = 0;
   private lastActive: number;
@@ -18,6 +26,18 @@ export class SeatXp {
     this.lastActive = now;
     this.nextTimeAt = now + XP_RULES.timeStepMs * scale;
     this.day = xpDay(now);
+  }
+
+  snapshot(): XpSnapshot {
+    return { total: this.total, day: this.day, today: this.today, timeToday: this.timeToday };
+  }
+
+  /** Continua de onde o perfil salvo parou. Um dia diferente do de hoje zera os tetos no próximo ganho. */
+  restore(s: XpSnapshot): void {
+    this.total = Math.max(0, Math.floor(s.total));
+    this.day = s.day;
+    this.today = Math.max(0, s.today);
+    this.timeToday = Math.max(0, s.timeToday);
   }
 
   /** A pessoa fez algo na sala (falou, reagiu, votou, pediu, andou). */

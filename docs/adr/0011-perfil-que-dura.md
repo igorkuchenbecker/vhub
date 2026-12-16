@@ -19,7 +19,8 @@ Até aqui o perfil (nome e bicho) vivia só no `localStorage`, e o servidor não
   `node:sqlite` que vem com o Node. Nenhuma dependência nova. `VHUB_DB=off` desliga e volta ao
   comportamento antigo.
 - **O que fica guardado:** nome, cor, espécie e acessório, salvos no `hello` e a cada "Salvar" do
-  mini perfil; uma coluna `xp` já existe para o próximo passo (XP guardado).
+  mini perfil; o XP e os tetos do dia (ADR 0010), salvos a cada ganho. Um perfil guarda XP
+  numa vaga por vez: em outra aba ou sala ao mesmo tempo, o XP daquela vaga vale só pela sessão.
 - **Outro aparelho:** o link de recuperação `…/#perfil=ID.SEGREDO` traz o perfil. O segredo vai depois
   do `#`, então não chega ao servidor em pedidos de página nem fica em logs; a página o tira da barra
   de endereço ao abrir.

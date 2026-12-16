@@ -39,7 +39,7 @@ import {
   validLiveChannel,
 } from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
-import { SeatXp, type XpReason } from "./xp.ts";
+import { SeatXp, type XpReason, type XpSnapshot } from "./xp.ts";
 import { XP_RULES } from "../shared/xp.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
@@ -165,6 +165,19 @@ export class Room {
 
   playlist(id: string): Track[] {
     return [...(this.seats.get(id)?.playlist ?? [])];
+  }
+
+  /** XP do perfil salvo (ADR 0011) passa a valer nesta vaga. Devolve o membro atualizado para todos. */
+  loadXp(memberId: string, snap: XpSnapshot): Out[] {
+    const s = this.seats.get(memberId);
+    if (!s) return [];
+    s.xp.restore(snap);
+    s.member.xp = s.xp.total;
+    return [this.memberOut(s.member)];
+  }
+
+  xpSnapshot(memberId: string): XpSnapshot | undefined {
+    return this.seats.get(memberId)?.xp.snapshot();
   }
 
   isOwnerKey(key: string | undefined): boolean {

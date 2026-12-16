@@ -101,8 +101,20 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const createLimits = new Map<string, RateLimiter>();
   const searchLimit = new RateLimiter(12, 60_000);
   const profileLimits = new Map<string, RateLimiter>();
+  /**
+   * Perfil que dura de cada vaga ("sala/membro"), para guardar o XP (ADR 0011). Um perfil ganha XP
+   * guardado numa vaga por vez: em outra aba ou sala ao mesmo tempo, o XP vale só pela sessão.
+   */
+  const seatProfile = new Map<string, string>();
+  const profileSeat = new Map<string, string>();
 
   function deliver(room: Room, out: Out[]): void {
+    for (const o of out) {
+      if (o.msg.type !== "xp" || !o.to || !opts.profiles) continue;
+      const pid = seatProfile.get(`${room.id}/${o.to}`);
+      const snap = pid ? room.xpSnapshot(o.to) : undefined;
+      if (pid && snap) opts.profiles.saveXp(pid, snap, now());
+    }
     const conns = sockets.get(room.id);
     if (!conns) return;
     for (const o of out) {
@@ -299,9 +311,18 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         if (!r.ok) return fail(r.reason === "full" ? "sala cheia" : "você foi removido desta sala");
         memberId = r.memberId;
         profileId = opts.profiles?.verify(msg.account) ?? null;
+        const seatKey = `${room.id}/${memberId}`;
+        const xpOut: Out[] = [];
         if (profileId) {
           const m = room.member(memberId);
           if (m) opts.profiles!.saveProfile(profileId, m, now());
+          const busy = profileSeat.get(profileId);
+          if (!busy || busy === seatKey) {
+            profileSeat.set(profileId, seatKey);
+            seatProfile.set(seatKey, profileId);
+            const snap = opts.profiles!.getXp(profileId);
+            if (!r.resumed && snap) xpOut.push(...room.loadXp(memberId, snap));
+          }
         }
         let conns = sockets.get(room.id);
         if (!conns) sockets.set(room.id, (conns = new Map()));
@@ -309,7 +330,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         conns.set(memberId, ws);
         if (old && old !== ws) old.close(4000, "conectado em outra aba");
         sendNow(room.welcome(memberId, now()));
-        deliver(room, r.out);
+        deliver(room, [...r.out, ...xpOut]);
         return;
       }
 
@@ -343,6 +364,13 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const conns = sockets.get(room.id);
       if (conns?.get(memberId) !== ws) return; // substituído por outra conexão
       conns.delete(memberId);
+      // A vaga solta o perfil: outra aba pode passar a guardar o XP dele.
+      const seatKey = `${room.id}/${memberId}`;
+      const pid = seatProfile.get(seatKey);
+      if (pid) {
+        seatProfile.delete(seatKey);
+        if (profileSeat.get(pid) === seatKey) profileSeat.delete(pid);
+      }
       deliver(room, room.disconnect(memberId, now()));
     });
   });
