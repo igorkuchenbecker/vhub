@@ -77,6 +77,7 @@ export class RoomConnection {
         profile: this.profile,
         ...(resume ? { resume } : {}),
         ...(store.ownerKey(this.roomId) ? { ownerKey: store.ownerKey(this.roomId) } : {}),
+        ...(store.account() ? { account: store.account()! } : {}),
       });
     };
     ws.onmessage = (ev) => this.receive(JSON.parse(String(ev.data)) as ServerMessage);

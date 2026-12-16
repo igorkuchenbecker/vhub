@@ -1,5 +1,5 @@
-// O que o navegador guarda: o último perfil, a chave de anfitrião, a chave de dono e a chave de
-// retorno de cada sala.
+// O que o navegador guarda: o último perfil, a chave do perfil que dura (ADR 0011), a chave de
+// anfitrião, a chave de dono e a chave de retorno de cada sala.
 // Nada disso sai do navegador, exceto quando enviado ao próprio servidor do vhub.
 import type { Profile } from "../shared/protocol.ts";
 
@@ -19,7 +19,24 @@ const set = (key: string, value: unknown) => {
   }
 };
 
+export interface AccountKey {
+  id: string;
+  secret: string;
+}
+
 export const store = {
+  account: (): AccountKey | null => {
+    const a = get<AccountKey>("vhub.account");
+    return a && typeof a.id === "string" && typeof a.secret === "string" ? a : null;
+  },
+  setAccount: (a: AccountKey) => set("vhub.account", a),
+  clearAccount: () => {
+    try {
+      localStorage.removeItem("vhub.account");
+    } catch {
+      /* ignora */
+    }
+  },
   profile: (): Partial<Profile> | null => get<Partial<Profile>>("vhub.profile"),
   setProfile: (p: Profile) => set("vhub.profile", p),
   ownerKey: (roomId: string): string | undefined => get<string>(`vhub.owner.${roomId}`) ?? undefined,

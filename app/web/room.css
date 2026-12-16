@@ -360,3 +360,9 @@ dialog.profile-modal::backdrop { background: rgba(5, 6, 26, .74); backdrop-filte
 .xp-bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .6s ease-out; }
 .xp-pop { font-size: 13px; font-weight: 700; fill: var(--gold); paint-order: stroke; stroke: rgba(0, 0, 0, .6); stroke-width: 3px; animation: rise 2.2s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .xp-pop { animation: none; } .xp-bar i { transition: none; } }
+
+/* Perfil salvo no servidor (ADR 0011). */
+.profile-account { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.profile-account summary { cursor: pointer; font-weight: 600; }
+.profile-account .row { gap: 8px; flex-wrap: wrap; }
+.profile-account .danger { color: #ff7a6b; border-color: rgba(255, 122, 107, .5); }

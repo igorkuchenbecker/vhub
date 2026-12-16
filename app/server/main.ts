@@ -2,6 +2,7 @@
 // Porta em PORT (padrão 8787). Com --public: serve dist/, desliga a Twitch e confia no túnel.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { ProfileStore } from "./profiles.ts";
 import { newSecret } from "./room.ts";
 import { startServer } from "./server.ts";
 import { youtubeSearch } from "./youtube-search.ts";
@@ -30,6 +31,9 @@ if (hostKey && hostKey.length < 8) {
 }
 // VHUB_XP_RAPIDO=1: o XP de tempo vem a cada 10 s em vez de 5 min, para testar sem esperar.
 const xpFast = process.env.VHUB_XP_RAPIDO === "1";
+// Perfis que duram (ADR 0011): SQLite em app/data/vhub.db, ou no caminho de VHUB_DB. VHUB_DB=off desliga.
+const dbPath = process.env.VHUB_DB?.trim() || fileURLToPath(new URL("../data/vhub.db", import.meta.url));
+const profiles = dbPath === "off" ? undefined : new ProfileStore(dbPath);
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
@@ -39,8 +43,10 @@ const server = await startServer({
   ...(spotifyClientId ? { spotifyClientId } : {}),
   ...(hostKey ? { hostKey } : {}),
   ...(xpFast ? { xpScale: 1 / 30 } : {}),
+  ...(profiles ? { profiles } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
+console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala viram 10 s.");
 if (isPublic) {

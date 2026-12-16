@@ -4,6 +4,7 @@ import { ACCESSORIES, COLORS, SPECIES, type Profile, type ServerMessage } from "
 import { cleanProfile, MAX_NAME, validateProfile } from "../shared/validate.ts";
 import type { RoomConnection } from "./connection.ts";
 import { store } from "./store.ts";
+import { deleteAccount, recoveryLink } from "./account.ts";
 import { ACCESSORY_PT, avatarSvg, COLOR_PT, miniSvg, REJECT_PT, SPECIES_PT } from "./ui.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -133,7 +134,40 @@ export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
     return cleanProfile(store.profile());
   }
 
+  // Perfil salvo no servidor (ADR 0011): link de recuperação e apagar, com confirmação em dois cliques.
+  const accountBox = $<HTMLDetailsElement>("p-account");
+  const accountStatus = $("p-account-status");
+  const deleteBtn = $<HTMLButtonElement>("p-delete");
+  let confirmDelete = false;
+  function renderAccount(): void {
+    accountBox.hidden = !store.account();
+    confirmDelete = false;
+    deleteBtn.textContent = "Apagar perfil salvo";
+    accountStatus.textContent = "";
+  }
+  $("p-copy-link").onclick = () => {
+    const key = store.account();
+    if (!key) return;
+    navigator.clipboard.writeText(recoveryLink(key)).then(
+      () => (accountStatus.textContent = "Link copiado. Guarde em lugar seguro."),
+      () => (accountStatus.textContent = `Não deu para copiar. O link é: ${recoveryLink(key)}`),
+    );
+  };
+  deleteBtn.onclick = () => {
+    if (!confirmDelete) {
+      confirmDelete = true;
+      deleteBtn.textContent = "Confirmar: apagar de vez";
+      accountStatus.textContent = "O servidor esquece este perfil. Nesta sala você continua como está.";
+      return;
+    }
+    void deleteAccount().then((ok) => {
+      if (ok) renderAccount();
+      accountStatus.textContent = ok ? "Perfil apagado do servidor." : "Não deu para apagar agora. Tente de novo.";
+    });
+  };
+
   function open(): void {
+    renderAccount();
     draft = currentProfile();
     nameInput.value = draft.name;
     pendingActionId = null;

@@ -144,6 +144,14 @@ continua na sala, mas não ouve.
   `$env:VHUB_XP_RAPIDO = "1"` antes do `npm.cmd run dev` ou `npm.cmd run public`): 5 min viram 10 s.
   Duas abas são duas pessoas, então dá para testar sozinho.
 
+## Perfil salvo (sem e-mail)
+
+- Ao abrir o vhub, o navegador ganha um perfil anônimo no servidor: nome e bicho ficam salvos em
+  `app/data/vhub.db` (SQLite, fora do Git). Outro caminho: `VHUB_DB`; desligar: `VHUB_DB=off`.
+- No mini perfil, "Perfil salvo neste servidor" copia o **link de recuperação**, que abre o mesmo
+  perfil em outro aparelho, e apaga o perfil do servidor. Quem tiver o link entra como você.
+- Detalhes e riscos: [ADR 0011](../docs/adr/0011-perfil-que-dura.md).
+
 ## Reprodução
 
 - Na aba Cabine, adicione faixas do catálogo local ou vídeos do YouTube. Use **Pôr no topo** para

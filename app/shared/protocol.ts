@@ -224,7 +224,15 @@ export type Action =
   | { type: "new-link" };
 
 export type ClientMessage =
-  | { type: "hello"; protocol: number; profile: Profile; resume?: { memberId: string; key: string }; ownerKey?: string }
+  | {
+      type: "hello";
+      protocol: number;
+      profile: Profile;
+      resume?: { memberId: string; key: string };
+      ownerKey?: string;
+      /** Perfil que dura (ADR 0011): o servidor guarda nome e bicho para outros aparelhos. */
+      account?: { id: string; secret: string };
+    }
   | { type: "ping"; t0: number }
   | { type: "action"; id: string; baseVersion?: number; action: Action };
 

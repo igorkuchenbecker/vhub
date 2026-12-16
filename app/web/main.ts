@@ -8,6 +8,7 @@ import { startMusicPlayer } from "./player.ts";
 import { handleCallback, SPOTIFY_CALLBACK_PATH } from "./spotify-auth.ts";
 import { openRoom } from "./room-view.ts";
 import { store } from "./store.ts";
+import { setupAccount } from "./account.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
@@ -167,4 +168,8 @@ async function route(): Promise<void> {
 
 addEventListener("popstate", () => location.reload());
 hydrateIcons();
-void route();
+// O perfil que dura vem antes da sala, para o link de recuperação já trazer nome e bicho.
+void setupAccount().then((note) => {
+  if (note) $("home-error").textContent = note;
+  return route();
+});
