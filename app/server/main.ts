@@ -2,6 +2,7 @@
 // Porta em PORT (padrão 8787). Com --public: serve dist/, desliga a Twitch e confia no túnel.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { ProfileStore } from "./profiles.ts";
 import { newSecret } from "./room.ts";
 import { startServer } from "./server.ts";
 import { youtubeSearch } from "./youtube-search.ts";
@@ -28,6 +29,9 @@ if (hostKey && hostKey.length < 8) {
   console.error("VHUB_HOST_KEY curta demais: use pelo menos 8 caracteres.");
   process.exit(1);
 }
+// Perfis que duram (ADR 0011): SQLite em app/data/vhub.db, ou no caminho de VHUB_DB. VHUB_DB=off desliga.
+const dbPath = process.env.VHUB_DB?.trim() || fileURLToPath(new URL("../data/vhub.db", import.meta.url));
+const profiles = dbPath === "off" ? undefined : new ProfileStore(dbPath);
 const server = await startServer({
   port,
   host: process.env.HOST ?? "127.0.0.1",
@@ -36,8 +40,10 @@ const server = await startServer({
   ...(youtubeKey ? { searchVideos: youtubeSearch(youtubeKey) } : {}),
   ...(spotifyClientId ? { spotifyClientId } : {}),
   ...(hostKey ? { hostKey } : {}),
+  ...(profiles ? { profiles } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
+console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (isPublic) {
   console.log("Modo público: site pronto servido daqui; Twitch desligada.");

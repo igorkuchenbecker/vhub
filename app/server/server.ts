@@ -3,7 +3,10 @@
 //   GET  /api/rooms/:code      -> {roomId, kind}
 //   GET  /api/catalog          -> faixas locais [{id, title, duration}]
 //   GET  /api/youtube/search?q&room&member&key -> vídeos encontrados (só para quem está numa sala)
-//   GET  /api/config           -> {twitch, spotifyClientId, hostKeyRequired} (o que está ligado aqui)
+//   GET  /api/config           -> {twitch, spotifyClientId, hostKeyRequired, profiles} (o que está ligado aqui)
+//   POST /api/profile          -> {id, secret}: perfil novo que dura (ADR 0011)
+//   POST /api/profile/load     {id, secret} -> {profile, xp}
+//   POST /api/profile/delete   {id, secret} -> {ok}
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -14,6 +17,7 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseClientMessage, PROTOCOL_VERSION, type ServerMessage, type VideoSearchResult } from "../shared/protocol.ts";
 import { LOCAL_CATALOG } from "./catalog.ts";
+import type { ProfileStore } from "./profiles.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
 import { sameSecret, type LocalTrackInfo, type Out, type Room } from "./room.ts";
@@ -44,6 +48,8 @@ export interface ServerOptions {
    * código de convite da sala.
    */
   hostKey?: string;
+  /** Perfis que duram (SQLite). Sem isso, o perfil vive só no navegador, como antes. */
+  profiles?: ProfileStore;
 }
 
 
@@ -92,6 +98,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const sockets = new Map<string, Map<string, WebSocket>>();
   const createLimits = new Map<string, RateLimiter>();
   const searchLimit = new RateLimiter(12, 60_000);
+  const profileLimits = new Map<string, RateLimiter>();
 
   function deliver(room: Room, out: Out[]): void {
     const conns = sockets.get(room.id);
@@ -145,8 +152,48 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     }
   }
 
+  /** Lê um corpo JSON pequeno e chama `then` com ele (ou responde 400). */
+  function readJson(req: IncomingMessage, res: ServerResponse, then: (body: Record<string, unknown>) => void): void {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      body += chunk;
+      if (body.length > MAX_BODY) req.destroy();
+    });
+    req.on("end", () => {
+      let data: unknown;
+      try {
+        data = JSON.parse(body || "{}");
+      } catch {
+        return json(res, 400, { error: "JSON inválido" });
+      }
+      if (typeof data !== "object" || data === null) return json(res, 400, { error: "JSON inválido" });
+      then(data as Record<string, unknown>);
+    });
+  }
+
+  function handleProfile(req: IncomingMessage, res: ServerResponse, path: string): void {
+    const store = opts.profiles;
+    if (!store) return json(res, 503, { error: "perfis desligados neste servidor" });
+    const ip = clientIp(req);
+    let lim = profileLimits.get(ip);
+    if (!lim) profileLimits.set(ip, (lim = new RateLimiter(20, 60_000)));
+    if (!lim.allow(now())) return json(res, 429, { error: "muitas tentativas; tente daqui a pouco" });
+    readJson(req, res, (body) => {
+      if (path === "/api/profile") return json(res, 201, store.create(now()));
+      const id = store.verify(body);
+      if (!id) return json(res, 403, { error: "perfil não encontrado ou link de recuperação errado" });
+      if (path === "/api/profile/load") return json(res, 200, store.get(id));
+      store.delete(id);
+      json(res, 200, { ok: true });
+    });
+  }
+
   function handleHttp(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete"].includes(url.pathname)) {
+      return handleProfile(req, res, url.pathname);
+    }
     if (req.method === "POST" && url.pathname === "/api/rooms") {
       const ip = clientIp(req);
       let lim = createLimits.get(ip);
@@ -199,7 +246,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
-    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null, hostKeyRequired: Boolean(opts.hostKey) });
+    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null, hostKeyRequired: Boolean(opts.hostKey), profiles: Boolean(opts.profiles) });
     if (root && (req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
       void serveStatic(url.pathname, res);
       return;
@@ -225,6 +272,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     const roomId = url.searchParams.get("room");
     let room: Room | undefined;
     let memberId: string | null = null;
+    /** Perfil que dura desta conexão (ADR 0011), se o hello trouxe id e segredo válidos. */
+    let profileId: string | null = null;
     const sendNow = (msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     const fail = (message: string) => {
       sendNow({ type: "error", message });
@@ -247,6 +296,11 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         const r = room.join(msg.profile, now(), resume, ownerKey);
         if (!r.ok) return fail(r.reason === "full" ? "sala cheia" : "você foi removido desta sala");
         memberId = r.memberId;
+        profileId = opts.profiles?.verify(msg.account) ?? null;
+        if (profileId) {
+          const m = room.member(memberId);
+          if (m) opts.profiles!.saveProfile(profileId, m, now());
+        }
         let conns = sockets.get(room.id);
         if (!conns) sockets.set(room.id, (conns = new Map()));
         const old = conns.get(memberId);
@@ -269,6 +323,10 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const before = room.code;
       const { out, disconnect } = room.act(memberId, msg.id, msg.baseVersion, msg.action, now());
       registry.syncCode(room, before);
+      if (profileId && msg.action.type === "update-profile" && out.some((o) => o.msg.type === "member")) {
+        const m = room.member(memberId);
+        if (m) opts.profiles!.saveProfile(profileId, m, now());
+      }
       deliver(room, out);
       const conns = sockets.get(room.id);
       for (const id of disconnect) {
@@ -292,6 +350,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     for (const room of registry.all()) deliver(room, room.tick(t));
     for (const id of registry.sweep(t)) sockets.delete(id);
     if (createLimits.size > 10_000) createLimits.clear();
+    if (profileLimits.size > 10_000) profileLimits.clear();
   }, opts.tickMs ?? 250);
 
   return new Promise((resolve) => {

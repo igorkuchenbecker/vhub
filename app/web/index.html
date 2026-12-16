@@ -253,6 +253,15 @@
           <legend>Acessório</legend>
           <div id="p-acc" class="row profile-acc"></div>
         </fieldset>
+        <details id="p-account" class="profile-account" hidden>
+          <summary>Perfil salvo neste servidor</summary>
+          <p class="muted small">Seu nome e seu bicho ficam guardados aqui, sem e-mail nem senha. Para usar o mesmo perfil em outro aparelho, abra lá o link de recuperação. Quem tiver o link entra como você: não mande para ninguém.</p>
+          <div class="row">
+            <button id="p-copy-link" type="button" class="ghost">Copiar link de recuperação</button>
+            <button id="p-delete" type="button" class="ghost danger">Apagar perfil salvo</button>
+          </div>
+          <p id="p-account-status" class="muted small" role="status"></p>
+        </details>
         <p id="p-status" class="profile-status" role="status"></p>
         <div class="profile-actions">
           <button id="p-cancel" type="button" class="ghost">Cancelar</button>

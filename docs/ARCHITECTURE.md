@@ -31,7 +31,7 @@ no próprio player oficial. **Nenhum áudio ou vídeo de terceiros passa pelo se
 | Presença e espaço (Presence) | Estados, reconexão com período de graça, destinos validados | Sim |
 | Mensagens e moderação (Messaging, Moderation) | Chat, reações, expulsar, silenciar, limites de frequência | Sim, mínimo |
 | Provedores (Providers) | Adaptadores no cliente: local, YouTube, Twitch, Kick | Sim, no cliente |
-| Perfis (Profiles) | Personagem persistente, preferências | Não: só sessão |
+| Perfis (Profiles) | Personagem persistente, preferências | Sim, chave anônima e SQLite ([ADR 0011](adr/0011-perfil-que-dura.md)) |
 
 Cada domínio é um módulo com fronteira clara dentro de um único processo. Separar em serviços só com
 evidência de necessidade.
@@ -72,7 +72,8 @@ estados visuais por classe, lista em texto paralela para leitor de tela.
 - Texto de usuário sempre como texto (`textContent`), nunca HTML.
 - Servidor valida tudo que chega: tamanhos, enums, faixas, destinos; mensagens até 16 KB.
 - Limite de frequência por conexão para chat, movimento e reações.
-- Sem contas e sem e-mail; nenhum dado guardado além da sessão.
+- Sem contas com e-mail. O único dado guardado além da sessão é o perfil anônimo (nome, bicho, XP),
+  com o segredo só em hash, apagável pela própria pessoa ([ADR 0011](adr/0011-perfil-que-dura.md)).
 - Embeds só em HTTPS (exigência da Twitch), com o player visível e sem sobreposição.
 
 ## Em aberto

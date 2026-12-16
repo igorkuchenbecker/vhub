@@ -2,3 +2,4 @@ node_modules/
 dist/
 web/public/audio/*.wav
 measure/out/
+data/
