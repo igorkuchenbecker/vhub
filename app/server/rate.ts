@@ -24,7 +24,7 @@ export const LIMITS = {
   chat: [5, 5_000],
   react: [10, 10_000],
   move: [10, 1_000],
-  profile: [3, 15_000],
+  profile: [6, 15_000], // a loja troca vários itens seguidos (ADR 0012)
   other: [20, 5_000],
 } as const satisfies Record<string, readonly [number, number]>;
 

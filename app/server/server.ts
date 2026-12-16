@@ -7,6 +7,8 @@
 //   POST /api/profile          -> {id, secret}: perfil novo que dura (ADR 0011)
 //   POST /api/profile/load     {id, secret} -> {profile, xp}
 //   POST /api/profile/delete   {id, secret} -> {ok}
+//   POST /api/shop/me          {id, secret} -> {xp, points, owned}   (loja, ADR 0012)
+//   POST /api/shop/buy         {id, secret, item} -> {xp, points, owned} ou {error}
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -198,6 +200,21 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const id = store.verify(body);
       if (!id) return json(res, 403, { error: "perfil não encontrado ou link de recuperação errado" });
       if (path === "/api/profile/load") return json(res, 200, store.get(id));
+      if (path === "/api/shop/me") return json(res, 200, store.wallet(id));
+      if (path === "/api/shop/buy") {
+        const r = store.buy(id, typeof body.item === "string" ? body.item : "", now());
+        if (!r.ok) {
+          const error = { item: "item não existe", owned: "você já tem este item", level: "nível ainda baixo para este item", points: "pontos insuficientes" }[r.reason];
+          return json(res, 409, { error, ...store.wallet(id) });
+        }
+        // A vaga em que o perfil está agora já pode equipar o item.
+        const seat = profileSeat.get(id);
+        if (seat) {
+          const [roomIdOf, memberOf] = seat.split("/");
+          registry.byId(roomIdOf ?? "")?.addOwned(memberOf ?? "", body.item as string);
+        }
+        return json(res, 200, store.wallet(id));
+      }
       store.delete(id);
       json(res, 200, { ok: true });
     });
@@ -205,7 +222,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   function handleHttp(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete"].includes(url.pathname)) {
+    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete", "/api/shop/me", "/api/shop/buy"].includes(url.pathname)) {
       return handleProfile(req, res, url.pathname);
     }
     if (req.method === "POST" && url.pathname === "/api/rooms") {
@@ -307,10 +324,10 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         if (!room) return fail("sala não encontrada");
         // Pelo id da sala só volta quem já estava nela ou o dono; novatos precisam do link atual.
         if (!code && !room.canResume(resume) && !room.isOwnerKey(ownerKey)) return fail("link expirado");
-        const r = room.join(msg.profile, now(), resume, ownerKey);
+        profileId = opts.profiles?.verify(msg.account) ?? null;
+        const r = room.join(msg.profile, now(), resume, ownerKey, profileId ? opts.profiles!.owned(profileId) : undefined);
         if (!r.ok) return fail(r.reason === "full" ? "sala cheia" : "você foi removido desta sala");
         memberId = r.memberId;
-        profileId = opts.profiles?.verify(msg.account) ?? null;
         const seatKey = `${room.id}/${memberId}`;
         const xpOut: Out[] = [];
         if (profileId) {

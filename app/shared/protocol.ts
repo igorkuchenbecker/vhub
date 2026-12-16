@@ -1,5 +1,6 @@
 // Contrato entre o navegador e o servidor do vhub. JSON sobre WebSocket.
 // O servidor recusa versões de protocolo diferentes da sua.
+import type { Equipped } from "./cosmetics.ts";
 import type { XpReason } from "./xp.ts";
 
 export const PROTOCOL_VERSION = 1;
@@ -133,6 +134,8 @@ export interface Member {
   t0: number;
   /** XP desta sessão na sala (ADR 0010); o nível sai de `levelInfo`. */
   xp: number;
+  /** Cosméticos da loja equipados (ADR 0012); só itens que a pessoa tem. */
+  equipped?: Equipped;
 }
 
 /** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */
@@ -170,6 +173,8 @@ export interface Profile {
   color: string;
   species: Species;
   accessory: Accessory;
+  /** Cosméticos da loja (ADR 0012). O servidor confere a posse. */
+  equipped?: Equipped;
 }
 
 /** Itens que o cliente pede para pôr na própria lista (o servidor gera os ids). */

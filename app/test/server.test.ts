@@ -361,7 +361,7 @@ describe("perfil em tempo real", () => {
     const ana = await enter(`code=${body.code}`, "Ana");
     const wAna = await ana.next("welcome");
 
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 6; i++) {
       ana.send({
         type: "action",
         id: `p-${i}`,
@@ -375,13 +375,13 @@ describe("perfil em tempo real", () => {
 
     ana.send({
       type: "action",
-      id: "p-4",
+      id: "p-7",
       action: {
         type: "update-profile",
-        profile: { name: "Ana 4", color: "#ffd36b", species: "cat", accessory: "cap" },
+        profile: { name: "Ana 7", color: "#ffd36b", species: "cat", accessory: "cap" },
       },
     });
-    const rej = await ana.next("rejected", (m) => m.actionId === "p-4");
+    const rej = await ana.next("rejected", (m) => m.actionId === "p-7");
     expect(rej.reason).toBe("rate-limited");
   });
 

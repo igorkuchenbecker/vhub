@@ -579,6 +579,7 @@ describe("perfil", () => {
     expect(rejected(act(a, { type: "update-profile", profile: p1 }, 0).out)).toBeUndefined();
     expect(rejected(act(a, { type: "update-profile", profile: p2 }, 0).out)).toBeUndefined();
     expect(rejected(act(a, { type: "update-profile", profile: p3 }, 0).out)).toBeUndefined();
+    for (const p of [p1, p2, p3]) expect(rejected(act(a, { type: "update-profile", profile: p }, 0).out)).toBeUndefined();
     expect(rejected(act(a, { type: "update-profile", profile: p4 }, 1_000).out)).toBe("rate-limited");
     expect(room.member(a)?.name).toBe("Três");
     expect(rejected(act(a, { type: "update-profile", profile: p4 }, 15_000).out)).toBeUndefined();

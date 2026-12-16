@@ -43,6 +43,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-16 | Igor autorizou a Fase 1 (votação para pular com botão próprio e pausa da sala só pelo dono, [ADR 0009](docs/adr/0009-votacao-pular-e-pausa-da-sala.md), PROPOSTA até o merge) e definiu direção para as próximas fases (chave anônima + SQLite, loja só com pontos, ranking semanal e todos os tempos). |
 | 2026-12-16 | Igor pediu XP por tempo na sala, não por tempo vendo o vídeo; primeiro só da sessão, para testar, e depois perfil persistente com SQLite antes do XP guardado ([ADR 0010](docs/adr/0010-xp-por-tempo-na-sala.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor escolheu perfil persistente antes do XP guardado: chave anônima e SQLite via `node:sqlite` ([ADR 0011](docs/adr/0011-perfil-que-dura.md), PROPOSTA até o merge). |
+| 2026-12-16 | Igor pediu cosméticos com slots, loja, placar e ranking: loja com pontos do XP, preço fixo, sem dinheiro real ([ADR 0012](docs/adr/0012-cosmeticos-e-loja.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
 Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;

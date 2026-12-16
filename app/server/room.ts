@@ -41,6 +41,7 @@ import {
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
 import { SeatXp, type XpReason, type XpSnapshot } from "./xp.ts";
 import { XP_RULES } from "../shared/xp.ts";
+import { cleanEquipped } from "../shared/cosmetics.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
 export const RECONNECT_GRACE = 30_000;
@@ -68,6 +69,8 @@ interface Seat {
   playlist: Track[];
   limits: Record<LimitKind, RateLimiter>;
   xp: SeatXp;
+  /** Cosméticos comprados (ADR 0012); só eles podem ser equipados. */
+  owned: Set<string>;
 }
 
 export type JoinResult =
@@ -176,6 +179,11 @@ export class Room {
     return [this.memberOut(s.member)];
   }
 
+  /** Item comprado na loja: passa a poder ser equipado nesta vaga. */
+  addOwned(memberId: string, itemId: string): void {
+    this.seats.get(memberId)?.owned.add(itemId);
+  }
+
   xpSnapshot(memberId: string): XpSnapshot | undefined {
     return this.seats.get(memberId)?.xp.snapshot();
   }
@@ -217,6 +225,7 @@ export class Room {
     now: number,
     resume?: { memberId: string; key: string },
     ownerKey?: string,
+    owned: ReadonlySet<string> = new Set(),
   ): JoinResult {
     this.lastActive = now;
     if (resume && this.kicked.has(resume.memberId)) return { ok: false, reason: "kicked" };
@@ -247,7 +256,10 @@ export class Room {
       t0: now,
       xp: 0,
     };
-    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale) });
+    delete member.equipped;
+    const equipped = cleanEquipped(profile.equipped, owned);
+    if (Object.keys(equipped).length) member.equipped = equipped;
+    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale), owned: new Set(owned) });
     return { ok: true, memberId: id, resumed: false, out: [{ to: null, except: id, msg: { type: "member-joined", member: { ...member } } }] };
   }
 
@@ -553,10 +565,14 @@ export class Room {
       case "update-profile": {
         const next = validateProfile(action.profile);
         if (!next) return reject("invalid");
+        const equipped = cleanEquipped(next.equipped, seat.owned);
+        if (Object.keys(equipped).length !== Object.keys(next.equipped ?? {}).length) return reject("forbidden");
         me.name = next.name;
         me.color = next.color;
         me.species = next.species;
         me.accessory = next.accessory;
+        if (Object.keys(equipped).length) me.equipped = equipped;
+        else delete me.equipped;
         const avatar = { color: me.color, species: me.species, accessory: me.accessory };
         let roomChanged = false;
         for (const req of this.requests) {

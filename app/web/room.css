@@ -366,3 +366,26 @@ dialog.profile-modal::backdrop { background: rgba(5, 6, 26, .74); backdrop-filte
 .profile-account summary { cursor: pointer; font-weight: 600; }
 .profile-account .row { gap: 8px; flex-wrap: wrap; }
 .profile-account .danger { color: #ff7a6b; border-color: rgba(255, 122, 107, .5); }
+
+/* Cosméticos da loja (ADR 0012). Animações leves (transform/opacity) e desligadas com movimento reduzido. */
+.cos-wing { transform-box: fill-box; transform-origin: center; animation: cos-flap 1.6s ease-in-out infinite alternate; }
+@keyframes cos-flap { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+.cos-float { animation: cos-float 2.4s ease-in-out infinite alternate; }
+@keyframes cos-float { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+.cos-star { animation: cos-twinkle 1.4s ease-in-out infinite alternate; }
+@keyframes cos-twinkle { from { opacity: .35; } to { opacity: 1; } }
+.cos-halo { filter: drop-shadow(0 0 3px #ffd36b); }
+.name-pill.np-gold-name { fill: #3a2a05; stroke: #ffd36b; stroke-width: 1.5; }
+.name-label.np-gold-name { fill: #ffd36b; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .cos-wing, .cos-float, .cos-star { animation: none; } }
+
+/* Loja (ADR 0012). */
+dialog.shop-modal { width: min(720px, calc(100vw - 24px)); }
+.shop-summary { margin: 0; font-size: 16px; font-weight: 700; color: var(--gold); }
+#shop-list h3 { margin: 8px 0 6px; font-size: 14px; color: var(--muted); }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; list-style: none; padding: 0; margin: 0; }
+.shop-item { display: grid; justify-items: center; gap: 4px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: #121633; text-align: center; }
+.shop-item.r-raro { border-color: rgba(107, 199, 255, .55); }
+.shop-item.r-épico { border-color: rgba(201, 167, 255, .7); }
+.shop-item.r-lendário { border-color: rgba(255, 211, 107, .8); box-shadow: 0 0 12px rgba(255, 211, 107, .18); }
+.shop-item button { width: 100%; min-height: 40px; }

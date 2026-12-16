@@ -146,6 +146,15 @@ continua na sala, mas não ouve.
   `$env:VHUB_XP_RAPIDO = "1"` antes do `npm.cmd run dev` ou `npm.cmd run public`): 5 min viram 10 s.
   Duas abas são duas pessoas, então dá para testar sozinho.
 
+## Loja e cosméticos
+
+- O botão **Loja** (ao lado do nível) mostra 12 itens em 5 slots: cabeça, costas (asas, capa), aura, pet
+  e nome dourado. Cada um tem preço fixo em pontos e nível mínimo, e o cartão mostra o seu bicho já
+  com o item.
+- Pontos: 1 por XP ganho. Gastar não baixa o nível. A loja precisa do perfil salvo (abaixo).
+- Comprou, toque em **Equipar**; **Tirar** guarda o item. Os acessórios grátis seguem no mini perfil.
+- Detalhes: [ADR 0012](../docs/adr/0012-cosmeticos-e-loja.md).
+
 ## Perfil salvo (sem e-mail)
 
 - Ao abrir o vhub, o navegador ganha um perfil anônimo no servidor: nome e bicho ficam salvos em
