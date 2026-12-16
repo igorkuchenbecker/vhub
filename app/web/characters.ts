@@ -3,6 +3,8 @@
 // Arte provisória e original do vhub; a arte final virá num passo próprio, com licença registrada.
 // Partes com classe leg-l/leg-r, ear, tail e arm são animadas pelo CSS quando o personagem anda.
 import type { Accessory, Species } from "../shared/protocol.ts";
+import type { Equipped } from "../shared/cosmetics.ts";
+import { drawAura, drawBack, drawHead, drawPet } from "./cosmetics-art.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 const INK = "#16122b";
@@ -260,16 +262,20 @@ export function headViewBox(species: Species): string {
 }
 
 /** Monta um personagem. Os pés ficam em (0, 0). */
-export function createCharacter(species: Species, color: string, acc: Accessory): SVGGElement {
+export function createCharacter(species: Species, color: string, acc: Accessory, eq: Equipped = {}): SVGGElement {
   const root = el("g", { class: "char" }) as SVGGElement;
   // Sombra com borda suave (duas elipses, sem filtro: barato com muita gente na sala).
   el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 20, ry: 6, fill: "rgba(5,3,20,.28)" }, root);
   el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 13, ry: 3.8, fill: "rgba(5,3,20,.4)" }, root);
+  const hy = HEAD_Y[species] ?? HEAD_Y.kid;
+  if (eq.aura) drawAura(root, eq, hy);
+  drawPet(root, eq);
   const bob = el("g", { class: "bob" }, root);
+  if (eq.back) drawBack(bob, eq, hy, color);
   const headY = (draw[species] ?? draw.kid)(bob, color);
   // Brilho no alto da cabeça: dá volume ao desenho.
   el("ellipse", { cx: -6, cy: headY - 8, rx: 5, ry: 2.6, fill: "#fff", opacity: 0.38, transform: `rotate(-20 -6 ${headY - 8})` }, bob);
   headphones(bob, headY - 2, HEADPHONE_R[species] ?? 16);
-  accessory(bob, acc, headY, color);
+  if (!drawHead(bob, eq, headY)) accessory(bob, acc, headY, color);
   return root;
 }

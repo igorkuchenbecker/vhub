@@ -89,6 +89,7 @@
       <span id="my-xp" class="xp-chip" role="img" aria-label="Nível 1">
         <b id="my-level">Nv 1</b><span class="xp-bar" aria-hidden="true"><i id="my-xp-fill"></i></span>
       </span>
+      <button id="shop-btn" class="ghost" type="button" aria-haspopup="dialog" aria-controls="shop-modal">Loja</button>
     </header>
 
     <main class="stage-wrap">
@@ -306,6 +307,19 @@
           <button id="p-save" type="submit" class="primary">Salvar</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="shop-modal" class="profile-modal shop-modal" aria-labelledby="shop-title">
+      <div class="profile-form">
+        <div class="profile-head">
+          <h2 id="shop-title">Loja</h2>
+          <button id="shop-close" type="button" class="ghost profile-close" aria-label="Fechar">✕</button>
+        </div>
+        <p class="muted small">Ganhe pontos com XP (1 ponto por XP). Comprar não baixa seu nível. Preço fixo, sem caixa surpresa.</p>
+        <p id="shop-summary" class="shop-summary"></p>
+        <div id="shop-list"></div>
+        <p id="shop-status" class="profile-status" role="status"></p>
+      </div>
     </dialog>
 
     <section class="sr-only" aria-live="polite">

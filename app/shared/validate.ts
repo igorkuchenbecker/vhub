@@ -1,4 +1,5 @@
 // Validação de entradas que vêm do cliente. Usada no servidor (autoridade) e no cliente (avisos).
+import { cleanEquipped, COSMETICS, equippedShapeOk, type Equipped } from "./cosmetics.ts";
 import {
   ACCESSORIES,
   COLORS,
@@ -54,7 +55,15 @@ export function cleanProfile(p: unknown): Profile {
     color: allowedColor(o.color) ?? DEFAULT_COLOR,
     species: (SPECIES as readonly unknown[]).includes(o.species) ? (o.species as Species) : "kid",
     accessory: (ACCESSORIES as readonly unknown[]).includes(o.accessory) ? (o.accessory as Accessory) : "none",
+    ...withEquipped(o.equipped),
   };
+}
+
+/** Itens conhecidos no slot certo (a posse é conferida no servidor). Vazio = sem o campo. */
+function withEquipped(input: unknown): { equipped?: Equipped } {
+  if (!equippedShapeOk(input)) return {};
+  const e = cleanEquipped(input, new Set(COSMETICS.map((c) => c.id)));
+  return Object.keys(e).length ? { equipped: e } : {};
 }
 
 export function validateProfile(p: unknown): Profile | null {
@@ -66,11 +75,13 @@ export function validateProfile(p: unknown): Profile | null {
   if (!color) return null;
   if (!(SPECIES as readonly unknown[]).includes(o.species)) return null;
   if (!(ACCESSORIES as readonly unknown[]).includes(o.accessory)) return null;
+  if (!equippedShapeOk(o.equipped)) return null;
   return {
     name,
     color,
     species: o.species as Species,
     accessory: o.accessory as Accessory,
+    ...withEquipped(o.equipped),
   };
 }
 

@@ -15,8 +15,13 @@ export interface ProfilePanel {
   onConnection(ok: boolean): void;
 }
 
+/** Perfil a partir do membro, com os cosméticos equipados (ADR 0012). */
+export function toProfile(m: Profile): Profile {
+  return { name: m.name, color: m.color, species: m.species, accessory: m.accessory, ...(m.equipped ? { equipped: { ...m.equipped } } : {}) };
+}
+
 function sameProfile(a: Profile, b: Profile): boolean {
-  return a.name === b.name && a.color === b.color && a.species === b.species && a.accessory === b.accessory;
+  return a.name === b.name && a.color === b.color && a.species === b.species && a.accessory === b.accessory && JSON.stringify(a.equipped ?? {}) === JSON.stringify(b.equipped ?? {});
 }
 
 export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
@@ -55,7 +60,7 @@ export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
   }
 
   function renderPreview(): void {
-    previewChar.replaceChildren(miniSvg(draft.species, draft.color, draft.accessory, 96));
+    previewChar.replaceChildren(miniSvg(draft.species, draft.color, draft.accessory, 96, draft.equipped));
     const displayName = draft.name.replace(/\s+/g, " ").trim();
     previewName.textContent = displayName || "…";
     previewAvatar.replaceChildren(avatarSvg(draft.species, draft.color, draft.accessory, 48));
@@ -129,7 +134,7 @@ export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
   function currentProfile(): Profile {
     const me = conn.me();
     if (me) {
-      return { name: me.name, color: me.color, species: me.species, accessory: me.accessory };
+      return toProfile(me);
     }
     return cleanProfile(store.profile());
   }
@@ -238,7 +243,7 @@ export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
       case "welcome": {
         const me = conn.me();
         if (me) {
-          const p = { name: me.name, color: me.color, species: me.species, accessory: me.accessory };
+          const p = toProfile(me);
           renderTopbarButton(p);
           store.setProfile(p);
         }
@@ -246,12 +251,7 @@ export function mountProfilePanel(conn: RoomConnection): ProfilePanel {
       }
       case "member": {
         if (msg.member.id !== conn.memberId) return false;
-        const saved: Profile = {
-          name: msg.member.name,
-          color: msg.member.color,
-          species: msg.member.species,
-          accessory: msg.member.accessory,
-        };
+        const saved: Profile = toProfile(msg.member);
         store.setProfile(saved);
         renderTopbarButton(saved);
         if (pendingActionId !== null && (!pendingProfile || sameProfile(saved, pendingProfile))) {

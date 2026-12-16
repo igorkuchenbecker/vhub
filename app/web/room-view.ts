@@ -20,6 +20,7 @@ import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
+import { mountShop } from "./shop.ts";
 import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
@@ -100,6 +101,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const onQueueMessage = kind === "music" ? mountTrackQueue(conn) : undefined;
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
   profilePanel = mountProfilePanel(conn);
+  const shop = mountShop(conn);
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
@@ -199,7 +201,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const crowd = $<SVGGElement>("crowd");
     for (const m of conn.members.values()) {
       const isMe = m.id === conn.memberId;
-      const key = `${m.species}|${m.color}|${m.accessory}|${m.name}|${isMe}`;
+      const key = `${m.species}|${m.color}|${m.accessory}|${JSON.stringify(m.equipped ?? {})}|${m.name}|${isMe}`;
       let a = avatars.get(m.id);
       if (!a || a.key !== key) {
         const prev = a;
@@ -213,12 +215,12 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         }
         const flip = document.createElementNS(NS, "g") as SVGGElement;
         if (prev && prev.facing < 0) flip.setAttribute("transform", "scale(-1 1)");
-        flip.append(createCharacter(m.species, m.color, m.accessory));
+        flip.append(createCharacter(m.species, m.color, m.accessory, m.equipped));
         node.append(flip);
         // Nome numa plaquinha; largura aproximada pelo número de letras (evita medir o texto a cada quadro).
         const w = Math.max(28, [...m.name].length * 7 + 14);
         const pill = document.createElementNS(NS, "rect");
-        pill.setAttribute("class", "name-pill");
+        pill.setAttribute("class", m.equipped?.nameplate ? `name-pill np-${m.equipped.nameplate}` : "name-pill");
         pill.setAttribute("x", String(-w / 2));
         pill.setAttribute("y", "8");
         pill.setAttribute("width", String(w));
@@ -226,7 +228,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         pill.setAttribute("rx", "8");
         node.append(pill);
         const label = document.createElementNS(NS, "text");
-        label.setAttribute("class", "name-label");
+        label.setAttribute("class", m.equipped?.nameplate ? `name-label np-${m.equipped.nameplate}` : "name-label");
         label.setAttribute("y", "20");
         label.setAttribute("text-anchor", "middle");
         label.textContent = m.name; // sempre texto, nunca HTML
@@ -263,7 +265,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const shown = pb?.request
       ? `${ROOM_DJ}:${pb.request.by}:${reqName}`
       : dj
-        ? `${dj.id}|${dj.name}|${dj.species}|${dj.color}|${dj.accessory}|${isMeDj}`
+        ? `${dj.id}|${dj.name}|${dj.species}|${dj.color}|${dj.accessory}|${JSON.stringify(dj.equipped ?? {})}|${isMeDj}`
         : null;
     if (shown === djShown) return;
     djShown = shown;
@@ -271,7 +273,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     slot.replaceChildren();
     $<SVGTextElement>("dj-name").textContent = pb?.request ? `Pedido de ${reqName}` : dj ? `DJ ${dj.name}` : "";
     if (dj) {
-      const c = createCharacter(dj.species, dj.color, dj.accessory);
+      const c = createCharacter(dj.species, dj.color, dj.accessory, dj.equipped);
       c.setAttribute("transform", `translate(${DJ_SPOT.x} ${DJ_SPOT.y}) scale(${DJ_SPOT.scale})`); // atrás da mesa: aparecem cabeça, fones e tronco
       c.classList.add("dancing");
       if (isMeDj) {
@@ -767,6 +769,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     onQueueMessage?.(msg);
     onSpotifyMessage?.(msg);
     const profileHandled = profilePanel?.onMessage(msg) ?? false;
+    shop.onMessage(msg);
     switch (msg.type) {
       case "welcome":
         prevVotes = msg.room.votes;

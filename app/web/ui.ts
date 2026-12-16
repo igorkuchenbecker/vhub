@@ -1,4 +1,5 @@
 // Pequenos utilitários de interface compartilhados.
+import type { Equipped } from "../shared/cosmetics.ts";
 import type { Accessory, ProfileColor, RejectReason, Species } from "../shared/protocol.ts";
 import { createCharacter, headViewBox } from "./characters.ts";
 
@@ -50,13 +51,14 @@ export const REJECT_PT: Record<RejectReason, string> = {
   unavailable: "Isso está desligado neste servidor.",
 };
 
-export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64): SVGSVGElement {
+export function miniSvg(species: Species, color: string, acc: Accessory = "none", size = 64, eq: Equipped = {}): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "-34 -78 68 84"); // cabe orelha de coelho e barbatana de tubarão
+  // Cabe orelha de coelho e barbatana de tubarão; com cosméticos, abre espaço para asas, auréola e pet.
+  svg.setAttribute("viewBox", Object.keys(eq).length ? "-44 -94 98 100" : "-34 -78 68 84");
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");
-  svg.append(createCharacter(species, color, acc));
+  svg.append(createCharacter(species, color, acc, eq));
   return svg;
 }
 

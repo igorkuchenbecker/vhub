@@ -7,6 +7,8 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../shared/protocol.ts";
 import type { XpSnapshot } from "./xp.ts";
+import { COSMETIC_BY_ID } from "../shared/cosmetics.ts";
+import { levelInfo } from "../shared/xp.ts";
 import { validateProfile } from "../shared/validate.ts";
 
 export interface ProfileKey {
@@ -51,7 +53,17 @@ export class ProfileStore {
     `);
     // Tetos diários do XP (ADR 0010), guardados para não zerarem ao sair e voltar.
     const cols = new Set((this.db.prepare("PRAGMA table_info(profiles)").all() as { name: string }[]).map((c) => c.name));
-    for (const col of ["xp_day", "xp_today", "xp_time_today"]) {
+    // Loja (ADR 0012): pontos gastos e itens comprados.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS inventory (
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        item_id TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        bought_at INTEGER NOT NULL,
+        PRIMARY KEY (profile_id, item_id)
+      );
+    `);
+    for (const col of ["xp_day", "xp_today", "xp_time_today", "points_spent"]) {
       if (!cols.has(col)) this.db.exec(`ALTER TABLE profiles ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
     }
   }
@@ -105,7 +117,45 @@ export class ProfileStore {
     this.db.prepare("UPDATE profiles SET profile = ?, seen_at = ? WHERE id = ?").run(JSON.stringify(clean), now, id);
   }
 
+  /** Itens comprados por este perfil. */
+  owned(id: string): Set<string> {
+    const rows = this.db.prepare("SELECT item_id FROM inventory WHERE profile_id = ?").all(id) as { item_id: string }[];
+    return new Set(rows.map((r) => r.item_id));
+  }
+
+  /** Saldo da loja: 1 ponto por XP ganho, menos o que já gastou. Gastar não baixa o nível. */
+  wallet(id: string): { xp: number; points: number; owned: string[] } | null {
+    const row = this.db.prepare("SELECT xp, points_spent FROM profiles WHERE id = ?").get(id) as { xp: number; points_spent: number } | undefined;
+    if (!row) return null;
+    return { xp: Number(row.xp), points: Number(row.xp) - Number(row.points_spent), owned: [...this.owned(id)] };
+  }
+
+  /** Compra com preço fixo, numa transação. Devolve o motivo quando não dá. */
+  buy(id: string, itemId: string, now: number): { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" } {
+    const item = COSMETIC_BY_ID.get(itemId);
+    if (!item) return { ok: false, reason: "item" };
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const w = this.wallet(id);
+      let result: { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" } = { ok: true };
+      if (!w) result = { ok: false, reason: "item" };
+      else if (w.owned.includes(itemId)) result = { ok: false, reason: "owned" };
+      else if (levelInfo(w.xp).level < item.minLevel) result = { ok: false, reason: "level" };
+      else if (w.points < item.price) result = { ok: false, reason: "points" };
+      if (result.ok) {
+        this.db.prepare("INSERT INTO inventory (profile_id, item_id, price, bought_at) VALUES (?, ?, ?, ?)").run(id, itemId, item.price, now);
+        this.db.prepare("UPDATE profiles SET points_spent = points_spent + ? WHERE id = ?").run(item.price, id);
+      }
+      this.db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   delete(id: string): boolean {
+    this.db.prepare("DELETE FROM inventory WHERE profile_id = ?").run(id);
     return Number(this.db.prepare("DELETE FROM profiles WHERE id = ?").run(id).changes) > 0;
   }
 
