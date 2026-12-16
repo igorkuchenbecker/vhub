@@ -45,6 +45,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-16 | Igor escolheu perfil persistente antes do XP guardado: chave anônima e SQLite via `node:sqlite` ([ADR 0011](docs/adr/0011-perfil-que-dura.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu cosméticos com slots, loja, placar e ranking: loja com pontos do XP, preço fixo, sem dinheiro real ([ADR 0012](docs/adr/0012-cosmeticos-e-loja.md), PROPOSTA até o merge). |
 | 2026-12-16 | Placar da noite por sala e ranking do servidor (semana, DJ da semana, todos os tempos), com opção de ficar de fora e sem prêmio por posição ([ADR 0013](docs/adr/0013-placar-e-ranking.md), PROPOSTA até o merge). |
+| 2026-12-16 | Igor pediu ranking obrigatório de curtidas recebidas com medalhas fixas 10, 50, 100, 500, 1000, 5000…: curtida = woot de outra pessoa na faixa (DJ ou pedido), guardada no perfil; DJ da semana passa a contar curtidas ([ADR 0015](docs/adr/0015-curtidas-e-medalhas.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
 Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;

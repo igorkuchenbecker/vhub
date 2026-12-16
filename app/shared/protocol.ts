@@ -139,6 +139,8 @@ export interface Member {
   /** Placar da noite (ADR 0013): XP ganho nesta sala e woots recebidos como DJ aqui. */
   roomXp?: number;
   woots?: number;
+  /** Curtidas recebidas no perfil salvo, somando todas as salas (ADR 0015). */
+  likes?: number;
 }
 
 /** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */
@@ -275,6 +277,8 @@ export type ServerMessage =
   | { type: "react"; memberId: string; emoji: Reaction }
   /** Só para quem ganhou: quanto, por quê e o total novo. */
   | { type: "xp"; amount: number; reason: XpReason; total: number }
+  /** Só para quem recebeu: curtidas (woots de outras pessoas) numa faixa sua e o total novo. */
+  | { type: "likes"; count: number; total: number }
   | { type: "playlist"; tracks: Track[] }
   | { type: "link"; code: string }
   | { type: "rejected"; actionId: string; reason: RejectReason }

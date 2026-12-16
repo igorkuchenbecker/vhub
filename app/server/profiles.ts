@@ -34,16 +34,18 @@ export function cleanKey(input: unknown): ProfileKey | null {
   return { id, secret };
 }
 
-export type RankPeriod = "week" | "dj" | "all";
+export type RankPeriod = "week" | "dj" | "likes" | "all";
 
 export interface RankEntry extends Profile {
   score: number;
+  /** Curtidas recebidas no total, para a medalha (ADR 0015). */
+  likes: number;
   me: boolean;
 }
 
 export interface Ranking {
   period: RankPeriod;
-  /** Começo da semana (ms), ou null no "de todos os tempos". */
+  /** Começo da semana (ms), ou null nos rankings de sempre. */
   since: number | null;
   top: RankEntry[];
   mine: { rank: number; score: number } | null;
@@ -92,7 +94,7 @@ export class ProfileStore {
       );
     `);
     // hidden: fora do ranking (ADR 0013).
-    for (const col of ["xp_day", "xp_today", "xp_time_today", "points_spent", "hidden"]) {
+    for (const col of ["xp_day", "xp_today", "xp_time_today", "points_spent", "hidden", "likes"]) {
       if (!cols.has(col)) this.db.exec(`ALTER TABLE profiles ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
     }
     // Ranking da semana (ADR 0013): cada ganho de XP guardado, só com quantia, motivo e hora.
@@ -104,6 +106,12 @@ export class ProfileStore {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS xp_events_at ON xp_events (at);
+      CREATE TABLE IF NOT EXISTS like_events (
+        profile_id TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS like_events_at ON like_events (at);
     `);
   }
 
@@ -113,23 +121,39 @@ export class ProfileStore {
     if (++this.logged % 200 === 0) this.db.prepare("DELETE FROM xp_events WHERE at < ?").run(now - KEEP_EVENTS_MS);
   }
 
+  /** Curtidas recebidas (ADR 0015): soma no total do perfil e anota para o DJ da semana. */
+  addLikes(id: string, count: number, now: number): void {
+    this.db.prepare("UPDATE profiles SET likes = likes + ? WHERE id = ?").run(count, id);
+    this.db.prepare("INSERT INTO like_events (profile_id, count, at) VALUES (?, ?, ?)").run(id, count, now);
+    if (++this.logged % 200 === 0) this.db.prepare("DELETE FROM like_events WHERE at < ?").run(now - KEEP_EVENTS_MS);
+  }
+
+  getLikes(id: string): number {
+    const row = this.db.prepare("SELECT likes FROM profiles WHERE id = ?").get(id) as { likes: number } | undefined;
+    return Number(row?.likes ?? 0);
+  }
+
   setHidden(id: string, hidden: boolean): void {
     this.db.prepare("UPDATE profiles SET hidden = ? WHERE id = ?").run(hidden ? 1 : 0, id);
   }
 
   /**
-   * Ranking (ADR 0013). "week": XP ganho desde segunda 0h de Brasília; "dj": só XP de woots na
-   * semana; "all": XP total. Só entra quem tem perfil com nome e não pediu para ficar de fora.
+   * Ranking (ADR 0013). "week": XP ganho desde segunda 0h de Brasília; "dj": curtidas recebidas na
+   * semana; "likes": curtidas recebidas desde sempre (ADR 0015); "all": XP total. Só entra quem tem perfil com nome e não pediu para ficar de fora.
    */
   ranking(id: string, period: RankPeriod, now: number, limit = 20): Ranking {
     const since = weekStart(now);
-    const sql =
-      period === "all"
-        ? "SELECT id, profile, xp AS score FROM profiles WHERE hidden = 0 AND profile IS NOT NULL AND xp > 0"
-        : `SELECT p.id, p.profile, SUM(e.amount) AS score FROM xp_events e JOIN profiles p ON p.id = e.profile_id
-           WHERE p.hidden = 0 AND p.profile IS NOT NULL AND e.at >= ? ${period === "dj" ? "AND e.reason = 'woot'" : ""}
-           GROUP BY p.id`;
-    const rows = (period === "all" ? this.db.prepare(sql).all() : this.db.prepare(sql).all(since)) as { id: string; profile: string; score: number }[];
+    const base = "p.hidden = 0 AND p.profile IS NOT NULL";
+    const sql = {
+      all: `SELECT p.id, p.profile, p.likes, p.xp AS score FROM profiles p WHERE ${base} AND p.xp > 0`,
+      likes: `SELECT p.id, p.profile, p.likes, p.likes AS score FROM profiles p WHERE ${base} AND p.likes > 0`,
+      week: `SELECT p.id, p.profile, p.likes, SUM(e.amount) AS score FROM xp_events e JOIN profiles p ON p.id = e.profile_id
+             WHERE ${base} AND e.at >= ? GROUP BY p.id`,
+      dj: `SELECT p.id, p.profile, p.likes, SUM(e.count) AS score FROM like_events e JOIN profiles p ON p.id = e.profile_id
+           WHERE ${base} AND e.at >= ? GROUP BY p.id`,
+    }[period];
+    const weekly = period === "week" || period === "dj";
+    const rows = (weekly ? this.db.prepare(sql).all(since) : this.db.prepare(sql).all()) as { id: string; profile: string; likes: number; score: number }[];
     rows.sort((a, b) => Number(b.score) - Number(a.score) || a.id.localeCompare(b.id));
     const top: RankEntry[] = [];
     let mine: { rank: number; score: number } | null = null;
@@ -142,10 +166,10 @@ export class ProfileStore {
       } catch {
         profile = null;
       }
-      if (profile) top.push({ ...profile, score: Number(r.score), me: r.id === id });
+      if (profile) top.push({ ...profile, score: Number(r.score), likes: Number(r.likes), me: r.id === id });
     });
     const hidden = (this.db.prepare("SELECT hidden FROM profiles WHERE id = ?").get(id) as { hidden: number } | undefined)?.hidden;
-    return { period, since: period === "all" ? null : since, top, mine, hidden: Number(hidden) === 1 };
+    return { period, since: weekly ? since : null, top, mine, hidden: Number(hidden) === 1 };
   }
 
   create(now: number): ProfileKey {
@@ -236,6 +260,7 @@ export class ProfileStore {
 
   delete(id: string): boolean {
     this.db.prepare("DELETE FROM xp_events WHERE profile_id = ?").run(id);
+    this.db.prepare("DELETE FROM like_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM inventory WHERE profile_id = ?").run(id);
     return Number(this.db.prepare("DELETE FROM profiles WHERE id = ?").run(id).changes) > 0;
   }

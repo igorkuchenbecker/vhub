@@ -226,6 +226,8 @@ export class Room {
     resume?: { memberId: string; key: string },
     ownerKey?: string,
     owned: ReadonlySet<string> = new Set(),
+    /** Curtidas já guardadas no perfil (ADR 0015). */
+    likes = 0,
   ): JoinResult {
     this.lastActive = now;
     if (resume && this.kicked.has(resume.memberId)) return { ok: false, reason: "kicked" };
@@ -256,6 +258,7 @@ export class Room {
       t0: now,
       xp: 0,
     };
+    if (likes > 0) member.likes = likes;
     delete member.equipped;
     const equipped = cleanEquipped(profile.equipped, owned);
     if (Object.keys(equipped).length) member.equipped = equipped;
@@ -683,7 +686,8 @@ export class Room {
 
   /**
    * Encerra a faixa atual. `requeueDj`: o DJ volta para o fim da fila de DJs.
-   * O DJ ganha XP pelos woots de outras pessoas (o próprio woot não conta).
+   * O DJ ganha XP pelos woots de outras pessoas (o próprio woot não conta). Curtidas (ADR 0015):
+   * os mesmos woots contam para o DJ, ou para quem pediu, na vez da sala.
    */
   private finishCurrent(requeueDj: boolean, now: number, out: Out[]): void {
     const pb = this.playback;
@@ -693,7 +697,16 @@ export class Room {
       const woots = [...this.votes.woot].filter((id) => id !== pb.djId).length;
       if (woots > 0) {
         dj.member.woots = (dj.member.woots ?? 0) + woots;
+        this.like(dj, woots, out);
         this.grant(dj, dj.xp.wooted(woots, now), "woot", out);
+      }
+    }
+    const asker = pb.request ? this.seats.get(pb.request.by) : undefined;
+    if (asker && asker !== dj) {
+      const woots = [...this.votes.woot].filter((id) => id !== asker.member.id).length;
+      if (woots > 0) {
+        asker.member.woots = (asker.member.woots ?? 0) + woots;
+        this.like(asker, woots, out);
       }
     }
     this.playback = null;
@@ -852,6 +865,12 @@ export class Room {
   }
 
   /** Registra XP já calculado por SeatXp: avisa quem ganhou e atualiza o membro para todos. */
+  private like(seat: Seat, count: number, out: Out[]): void {
+    seat.member.likes = (seat.member.likes ?? 0) + count;
+    out.push({ to: seat.member.id, msg: { type: "likes", count, total: seat.member.likes } });
+    out.push(this.memberOut(seat.member));
+  }
+
   private grant(seat: Seat, amount: number, reason: XpReason, out: Out[]): void {
     if (amount <= 0) return;
     seat.member.xp = seat.xp.total;
