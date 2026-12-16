@@ -43,6 +43,8 @@ export function startMusicPlayer(conn: RoomConnection): void {
   let selfPaused = false;
   /** Pausas feitas pelo próprio vhub (não contam como pause da pessoa). */
   let ourPauseUntil = 0;
+  let roomPaused = false;
+  let lastTrackId: string | null = null;
   const pauseBtn = $<HTMLButtonElement>("self-pause");
 
   function setSelfPaused(p: boolean): void {
@@ -141,7 +143,7 @@ export function startMusicPlayer(conn: RoomConnection): void {
           onAutoplayBlocked: () => setBlocked(true),
           onStateChange: (e: { data: number }) => {
             // Clique no vídeo para pausar = pause só desta pessoa (antes, a sincronia desfazia).
-            if (e.data === 2 && Date.now() > ourPauseUntil && conn.room?.playback?.track.provider === "youtube" && !selfPaused) setSelfPaused(true);
+            if (e.data === 2 && Date.now() > ourPauseUntil && conn.room?.playback?.track.provider === "youtube" && !conn.room.playback.paused && !selfPaused) setSelfPaused(true);
             if (e.data === 1 && selfPaused) setSelfPaused(false);
           },
         },
@@ -173,6 +175,8 @@ export function startMusicPlayer(conn: RoomConnection): void {
     const pb = conn.room?.playback ?? null;
     pauseBtn.hidden = !pb;
     if (!pb) {
+      roomPaused = false;
+      lastTrackId = null;
       stopAll();
       showScreen("idle");
       loadedKey = null;
@@ -181,6 +185,33 @@ export function startMusicPlayer(conn: RoomConnection): void {
     }
     const key = `${pb.track.id}@${pb.startedAt}`;
     const expected = expectedPosition(pb, conn.serverNow());
+    if (pb.paused) {
+      roomPaused = true;
+      lastTrackId = pb.track.id;
+      stopAll();
+      if (pb.track.provider === "spotify") {
+        renderSpotifyCard(pb);
+        showScreen("spotify");
+      } else if (pb.track.provider === "youtube") {
+        showScreen("youtube");
+      } else {
+        showScreen("idle");
+        if (audio.getAttribute("src") === `/audio/${pb.track.source}.wav` && audio.readyState >= 1) {
+          audio.currentTime = expected / 1000;
+        }
+      }
+      note(selfPaused ? "Sala pausada pelo dono (e pausado só para você)." : "Sala pausada pelo dono.");
+      return;
+    }
+    if (roomPaused) {
+      roomPaused = false;
+      if (pb.track.id === lastTrackId) {
+        if (loadedKey?.startsWith(`${pb.track.id}@`)) loadedKey = key;
+        if (ytLoadedKey?.startsWith(`${pb.track.id}@`)) ytLoadedKey = key;
+        if (!selfPaused) note("");
+      }
+    }
+    lastTrackId = pb.track.id;
     if (key !== loadedKey) {
       loadedKey = key;
       failedKey = null;

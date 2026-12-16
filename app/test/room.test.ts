@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_COLOR, ROOM_DJ, type Action, type ServerMessage, type TrackInput } from "../shared/protocol.ts";
+import { DEFAULT_COLOR, MAX_PAUSE_MS, ROOM_DJ, SKIP_VOTE_DELAY_MS, SKIP_VOTE_JOIN_AGE_MS, type Action, type ServerMessage, type TrackInput } from "../shared/protocol.ts";
+import { expectedPosition } from "../shared/playback.ts";
 import { RECONNECT_GRACE, Room, type Out } from "../server/room.ts";
 import { MAX_REQUESTS_PER_MEMBER } from "../shared/validate.ts";
 
@@ -585,3 +586,181 @@ describe("perfil", () => {
   });
 });
 
+describe("votação para pular", () => {
+  it("meh nunca pula a faixa; votar para pular exige 15 s da faixa e 1 min na sala", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    const c = join("Caio");
+    const d = join("Duda");
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] }, 100_000);
+    act(a, { type: "join-djs" }, 100_000);
+
+    for (const id of [a, b, c, d]) act(id, { type: "vote", vote: "meh" }, 120_000);
+    expect(room.state().playback?.track.source).toBe("click-60");
+
+    // Antes dos 15 s da faixa: rejeita
+    expect(rejected(act(b, { type: "vote-skip" }, 100_000 + SKIP_VOTE_DELAY_MS - 1).out)).toBe("invalid");
+
+    // Recém-chegado (< 1 min na sala) não vota mesmo após 15 s da faixa
+    const r = room.join({ name: "Novato", color: "#4ef0a0", species: "cat", accessory: "none" }, 100_000);
+    if (!r.ok) throw new Error(r.reason);
+    const novato = r.memberId;
+    expect(rejected(act(novato, { type: "vote-skip" }, 100_000 + SKIP_VOTE_DELAY_MS).out)).toBe("invalid");
+
+    // Reconexão mantém joinedAt original
+    const key = (room.welcome(b, 0) as Extract<ServerMessage, { type: "welcome" }>).you.resumeKey;
+    room.disconnect(b, 105_000);
+    room.join({ name: "Bia" }, 110_000, { memberId: b, key });
+    expect(room.member(b)?.joinedAt).toBe(0);
+    expect(rejected(act(b, { type: "vote-skip" }, 100_000 + SKIP_VOTE_DELAY_MS).out)).toBeUndefined();
+
+    // Após 1 min na sala, o novato passa a poder votar
+    expect(rejected(act(novato, { type: "vote-skip" }, 100_000 + SKIP_VOTE_JOIN_AGE_MS).out)).toBeUndefined();
+  });
+
+  it("liga/desliga voto, conta só ouvintes ativos e pula ao atingir 3 votos e metade", () => {
+    const { room, join, act } = setup();
+    const members = ["A", "B", "C", "D", "E", "F", "G"].map((n) => join(n));
+    const [a, b, c, d, e, f, g] = members as [string, string, string, string, string, string, string];
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] }, 60_000);
+    act(a, { type: "join-djs" }, 60_000);
+
+    // Liga e desliga
+    expect(rejected(act(b, { type: "vote-skip" }, 80_000).out)).toBeUndefined();
+    expect(room.state().skipVotes).toEqual([b]);
+    expect(rejected(act(b, { type: "vote-skip" }, 80_000).out)).toBeUndefined();
+    expect(room.state().skipVotes).toEqual([]);
+
+    // 7 ouvintes ativos -> precisa de ceil(7 * 0.5) = 4 votos
+    for (const id of [b, c, d]) expect(rejected(act(id, { type: "vote-skip" }, 80_000).out)).toBeUndefined();
+    expect(room.state().playback?.track.source).toBe("click-60");
+    expect(room.state().skipVotes).toEqual([b, c, d]);
+
+    // F vai para cant-play (não vota); G desconecta; ainda assim precisa de voto novo para acionar
+    expect(rejected(act(f, { type: "status", status: "cant-play" }, 80_000).out)).toBeUndefined();
+    expect(rejected(act(f, { type: "vote-skip" }, 80_000).out)).toBe("invalid");
+    room.disconnect(g, 80_000);
+    expect(rejected(act(e, { type: "vote-skip" }, 80_000).out)).toBeUndefined();
+    expect(room.state().playback?.track.source).toBe("tones-45");
+    expect(room.state().skipVotes).toEqual([]);
+
+    // Quem sai da sala ou muda de status perde o voto atual
+    expect(rejected(act(b, { type: "vote-skip" }, 100_000).out)).toBeUndefined();
+    expect(room.state().skipVotes).toEqual([b]);
+    act(b, { type: "status", status: "away" }, 100_000);
+    expect(room.state().skipVotes).toEqual([]);
+  });
+
+  it("funciona também para pedidos da sala (ROOM_DJ)", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const b = join("Bia");
+    const c = join("Caio");
+    act(a, { type: "request-track", track: local("click-60") }, 60_000);
+    act(a, { type: "request-track", track: local("tones-45") }, 60_000);
+    expect(room.state().playback?.djId).toBe(ROOM_DJ);
+    for (const id of [a, b, c]) act(id, { type: "vote-skip" }, 80_000);
+    expect(room.state().playback?.track.source).toBe("tones-45");
+    expect(room.state().skipVotes).toEqual([]);
+  });
+
+  it("dono configura ou desliga a votação para pular; recusa em sala de live", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const a = join("Ana");
+    const b = join("Bia");
+    const c = join("Caio");
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] }, 60_000);
+    act(a, { type: "join-djs" }, 60_000);
+
+    expect(rejected(act(a, { type: "set-skip-vote", enabled: false }, 80_000).out)).toBe("forbidden");
+    expect(rejected(act(owner, { type: "set-skip-vote", enabled: true, ratio: 0.1 }, 80_000).out)).toBe("invalid");
+    expect(rejected(act(owner, { type: "set-skip-vote", enabled: true, minVotes: 1 }, 80_000).out)).toBe("invalid");
+
+    // 2 votos em 4 ouvintes ainda não pulam com padrão (minVotes 3)
+    act(b, { type: "vote-skip" }, 80_000);
+    act(c, { type: "vote-skip" }, 80_000);
+    expect(room.state().playback?.track.source).toBe("click-60");
+
+    // Dono reduz minVotes para 2 (com 40% de 4 = 2) -> pula imediatamente
+    expect(rejected(act(owner, { type: "set-skip-vote", enabled: true, ratio: 0.4, minVotes: 2 }, 80_000).out)).toBeUndefined();
+    expect(room.state().playback?.track.source).toBe("tones-45");
+
+    // Dono desliga -> limpa votos e recusa vote-skip com unavailable
+    act(b, { type: "vote-skip" }, 100_000);
+    expect(room.state().skipVotes).toEqual([b]);
+    act(owner, { type: "set-skip-vote", enabled: false }, 100_000);
+    expect(room.state().skipVotes).toEqual([]);
+    expect(rejected(act(c, { type: "vote-skip" }, 100_000).out)).toBe("unavailable");
+
+    const live = setup("live");
+    const lOwner = live.join("Dona", true);
+    expect(rejected(live.act(lOwner, { type: "vote-skip" }).out)).toBe("wrong-room-kind");
+    expect(rejected(live.act(lOwner, { type: "set-skip-vote", enabled: false }).out)).toBe("wrong-room-kind");
+  });
+});
+
+describe("pausa da sala pelo dono", () => {
+  it("apenas o dono pausa e retoma; congela a posição e recalcula o início", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const mod = join("Mod");
+    const dj = join("DJ");
+    act(owner, { type: "set-role", memberId: mod, role: "mod" });
+    expect(rejected(act(owner, { type: "pause-room", paused: true }).out)).toBe("invalid"); // nada tocando
+
+    act(dj, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] }, 0);
+    act(dj, { type: "join-djs" }, 0);
+
+    expect(rejected(act(dj, { type: "pause-room", paused: true }, 10_000).out)).toBe("forbidden");
+    expect(rejected(act(mod, { type: "pause-room", paused: true }, 10_000).out)).toBe("forbidden");
+    expect(rejected(act(owner, { type: "pause-room", paused: false }, 10_000).out)).toBe("invalid");
+
+    expect(rejected(act(owner, { type: "pause-room", paused: true }, 20_000).out)).toBeUndefined();
+    expect(rejected(act(owner, { type: "pause-room", paused: true }, 21_000).out)).toBe("invalid");
+    expect(room.state().playback?.paused).toEqual({ at: 20_000, position: 20_000, until: 20_000 + MAX_PAUSE_MS, by: owner });
+    expect(expectedPosition(room.state().playback!, 100_000)).toBe(20_000);
+
+    // Faixa não avança enquanto pausada
+    expect(room.tick(100_000)).toEqual([]);
+    expect(room.state().playback?.track.source).toBe("click-60");
+
+    // Retoma em 80_000: restam 40_000 ms (startedAt = 60_000)
+    expect(rejected(act(owner, { type: "pause-room", paused: false }, 80_000).out)).toBeUndefined();
+    expect(room.state().playback?.paused).toBeUndefined();
+    expect(room.state().playback?.startedAt).toBe(60_000);
+    expect(expectedPosition(room.state().playback!, 80_000)).toBe(20_000);
+
+    expect(room.tick(119_999)).toEqual([]);
+    room.tick(120_000);
+    expect(room.state().playback?.track.source).toBe("tones-45");
+
+    const live = setup("live");
+    const lOwner = live.join("Dona", true);
+    expect(rejected(live.act(lOwner, { type: "pause-room", paused: true }).out)).toBe("wrong-room-kind");
+  });
+
+  it("retoma sozinha após 5 minutos ou se o dono sair em definitivo", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const dj = join("DJ");
+    act(dj, { type: "set-playlist", tracks: [local("click-60")] }, 0);
+    act(dj, { type: "join-djs" }, 0);
+
+    act(owner, { type: "pause-room", paused: true }, 20_000);
+    const until = 20_000 + MAX_PAUSE_MS;
+    const autoResumed = room.tick(until);
+    expect(autoResumed.some((o) => o.msg.type === "room")).toBe(true);
+    expect(room.state().playback?.paused).toBeUndefined();
+    expect(room.state().playback?.startedAt).toBe(until - 20_000);
+
+    // Pausa novamente e dono cai sem voltar
+    const pause2At = until + 5_000;
+    act(owner, { type: "pause-room", paused: true }, pause2At);
+    room.disconnect(owner, pause2At + 1_000);
+    const out = room.tick(pause2At + 1_000 + RECONNECT_GRACE);
+    expect(out.some((o) => o.msg.type === "room")).toBe(true);
+    expect(room.state().playback?.paused).toBeUndefined();
+  });
+});
