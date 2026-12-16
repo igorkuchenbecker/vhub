@@ -136,6 +136,9 @@ export interface Member {
   xp: number;
   /** Cosméticos da loja equipados (ADR 0012); só itens que a pessoa tem. */
   equipped?: Equipped;
+  /** Placar da noite (ADR 0013): XP ganho nesta sala e woots recebidos como DJ aqui. */
+  roomXp?: number;
+  woots?: number;
 }
 
 /** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */

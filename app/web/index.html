@@ -90,6 +90,7 @@
         <b id="my-level">Nv 1</b><span class="xp-bar" aria-hidden="true"><i id="my-xp-fill"></i></span>
       </span>
       <button id="shop-btn" class="ghost" type="button" aria-haspopup="dialog" aria-controls="shop-modal">Loja</button>
+      <button id="rank-btn" class="ghost" type="button" aria-haspopup="dialog" aria-controls="rank-modal">Ranking</button>
     </header>
 
     <main class="stage-wrap">
@@ -217,6 +218,8 @@
           <p id="live-note" class="muted small">Só a moderação troca a live. Kick ainda não está disponível.</p>
         </section>
         <section id="people-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-people" hidden>
+          <h2>Placar da noite</h2>
+          <ol id="scoreboard" class="scoreboard plain"></ol>
           <h2>Pessoas · <span id="people-n">0</span></h2>
           <ul id="people" class="plain"></ul>
           <div id="owner-tools" hidden>
@@ -319,6 +322,24 @@
         <p id="shop-summary" class="shop-summary"></p>
         <div id="shop-list"></div>
         <p id="shop-status" class="profile-status" role="status"></p>
+      </div>
+    </dialog>
+
+    <dialog id="rank-modal" class="profile-modal rank-modal" aria-labelledby="rank-title">
+      <div class="profile-form">
+        <div class="profile-head">
+          <h2 id="rank-title">Ranking</h2>
+          <button id="rank-close" type="button" class="ghost profile-close" aria-label="Fechar">✕</button>
+        </div>
+        <div class="rank-tabs" role="group" aria-label="Período">
+          <button id="rank-tab-week" type="button" class="ghost" aria-selected="true">Semana</button>
+          <button id="rank-tab-dj" type="button" class="ghost" aria-selected="false">DJ da semana</button>
+          <button id="rank-tab-all" type="button" class="ghost" aria-selected="false">Todos os tempos</button>
+        </div>
+        <ol id="rank-list" class="rank-list plain"></ol>
+        <p id="rank-note" class="muted small"></p>
+        <label class="rank-hide small"><input id="rank-hide" type="checkbox" /> Não mostrar meu perfil no ranking</label>
+        <p id="rank-status" class="profile-status" role="status"></p>
       </div>
     </dialog>
 

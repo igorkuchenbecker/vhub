@@ -389,3 +389,21 @@ dialog.shop-modal { width: min(720px, calc(100vw - 24px)); }
 .shop-item.r-épico { border-color: rgba(201, 167, 255, .7); }
 .shop-item.r-lendário { border-color: rgba(255, 211, 107, .8); box-shadow: 0 0 12px rgba(255, 211, 107, .18); }
 .shop-item button { width: 100%; min-height: 40px; }
+
+/* Placar da noite e ranking (ADR 0013) */
+.scoreboard { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+.score-row { display: grid; grid-template-columns: 20px 26px 1fr auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 10px; background: #121633; }
+.score-row.me, .rank-row.me { outline: 1px solid rgba(255, 211, 107, .6); }
+.score-row b { color: var(--gold); text-align: center; }
+dialog.rank-modal { width: min(520px, calc(100vw - 24px)); }
+.rank-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.rank-tabs button[aria-selected="true"] { border-color: var(--gold); color: var(--gold); }
+.rank-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+.rank-row { display: grid; grid-template-columns: 28px 40px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: #121633; border: 1px solid var(--line); }
+.rank-pos { text-align: center; font-size: 16px; }
+.rank-row.top1 .rank-pos { color: var(--gold); }
+.rank-row.top2 .rank-pos { color: #d7dcff; }
+.rank-row.top3 .rank-pos { color: #ffb38a; }
+.rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-score { font-weight: 700; color: var(--gold); white-space: nowrap; }
+.rank-hide { display: flex; gap: 8px; align-items: center; }
