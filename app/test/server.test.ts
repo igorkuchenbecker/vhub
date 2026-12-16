@@ -19,8 +19,8 @@ class Client {
   private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
   closed: Promise<number>;
 
-  constructor(query: string) {
-    this.ws = new WebSocket(`${server.url.replace("http", "ws")}/ws?${query}`);
+  constructor(query: string, baseUrl = server.url) {
+    this.ws = new WebSocket(`${baseUrl.replace("http", "ws")}/ws?${query}`);
     this.ws.on("message", (d) => {
       const m = JSON.parse(d.toString()) as ServerMessage;
       this.inbox.push(m);
@@ -59,13 +59,13 @@ class Client {
   }
 }
 
-async function createRoom(kind: string) {
-  const res = await fetch(`${server.url}/api/rooms`, { method: "POST", body: JSON.stringify({ kind }) });
+async function createRoom(kind: string, baseUrl = server.url) {
+  const res = await fetch(`${baseUrl}/api/rooms`, { method: "POST", body: JSON.stringify({ kind }) });
   return { status: res.status, body: (await res.json()) as { roomId: string; code: string; ownerKey: string; kind: string } };
 }
 
-async function enter(query: string, name: string, extra: Partial<Extract<ClientMessage, { type: "hello" }>> = {}) {
-  const c = new Client(query);
+async function enter(query: string, name: string, extra: Partial<Extract<ClientMessage, { type: "hello" }>> = {}, baseUrl = server.url) {
+  const c = new Client(query, baseUrl);
   await c.open();
   c.send({ type: "hello", protocol: PROTOCOL_VERSION, profile: { name, color: "#6bc7ff", species: "crow", accessory: "none" }, ...extra });
   return c;
@@ -411,3 +411,64 @@ describe("perfil em tempo real", () => {
   });
 });
 
+describe("votação para pular e pausa da sala", () => {
+  it("sincroniza pausa do dono e votação para pular entre todos na sala", async () => {
+    let clock = 0;
+    const srv = await startServer({ port: 0, tickMs: 50, now: () => clock });
+    try {
+      const { body } = await createRoom("music", srv.url);
+      const dona = await enter(`code=${body.code}`, "Dona", { ownerKey: body.ownerKey }, srv.url);
+      await dona.next("welcome");
+      const ana = await enter(`code=${body.code}`, "Ana", {}, srv.url);
+      await ana.next("welcome");
+      const bia = await enter(`code=${body.code}`, "Bia", {}, srv.url);
+      await bia.next("welcome");
+      const caio = await enter(`code=${body.code}`, "Caio", {}, srv.url);
+      await caio.next("welcome");
+
+      clock = 60_000;
+      dona.send({
+        type: "action",
+        id: "pl1",
+        action: {
+          type: "set-playlist",
+          tracks: [
+            { provider: "local", source: "click-60", title: "", duration: 1 },
+            { provider: "local", source: "tones-45", title: "", duration: 1 },
+          ],
+        },
+      });
+      await dona.next("playlist");
+      dona.send({ type: "action", id: "dj1", action: { type: "join-djs" } });
+      await ana.next("room", (m) => m.room.playback?.track.source === "click-60");
+
+      // Só o dono pausa a sala
+      clock = 80_000;
+      ana.send({ type: "action", id: "p-no", action: { type: "pause-room", paused: true } });
+      expect((await ana.next("rejected", (m) => m.actionId === "p-no")).reason).toBe("forbidden");
+
+      dona.send({ type: "action", id: "p-on", action: { type: "pause-room", paused: true } });
+      const pausedMsg = await ana.next("room", (m) => Boolean(m.room.playback?.paused));
+      expect(pausedMsg.room.playback?.paused?.position).toBe(20_000);
+
+      clock = 100_000;
+      dona.send({ type: "action", id: "p-off", action: { type: "pause-room", paused: false } });
+      const resumedMsg = await ana.next("room", (m) => !m.room.playback?.paused && m.room.playback?.startedAt === 80_000);
+      expect(resumedMsg.room.playback?.track.source).toBe("click-60");
+
+      // 4 ouvintes ativos -> 3 votos pulam para tones-45 e limpam skipVotes
+      ana.send({ type: "action", id: "vs1", action: { type: "vote-skip" } });
+      await dona.next("room", (m) => m.room.skipVotes.length === 1);
+      bia.send({ type: "action", id: "vs2", action: { type: "vote-skip" } });
+      await dona.next("room", (m) => m.room.skipVotes.length === 2);
+      caio.send({ type: "action", id: "vs3", action: { type: "vote-skip" } });
+
+      const skippedDona = await dona.next("room", (m) => m.room.playback?.track.source === "tones-45");
+      const skippedAna = await ana.next("room", (m) => m.room.playback?.track.source === "tones-45");
+      expect(skippedDona.room.skipVotes).toEqual([]);
+      expect(skippedAna.room.skipVotes).toEqual([]);
+    } finally {
+      await srv.close();
+    }
+  });
+});
