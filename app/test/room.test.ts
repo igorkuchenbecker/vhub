@@ -637,12 +637,13 @@ describe("votação para pular", () => {
     expect(room.state().playback?.track.source).toBe("click-60");
     expect(room.state().skipVotes).toEqual([b, c, d]);
 
-    // F vai para cant-play (não vota); G desconecta; ainda assim precisa de voto novo para acionar
+    // F vai para cant-play (não vota): 6 ouvintes, meta 3, e os 3 votos que já existem bastam
     expect(rejected(act(f, { type: "status", status: "cant-play" }, 80_000).out)).toBeUndefined();
-    expect(rejected(act(f, { type: "vote-skip" }, 80_000).out)).toBe("invalid");
-    room.disconnect(g, 80_000);
-    expect(rejected(act(e, { type: "vote-skip" }, 80_000).out)).toBeUndefined();
     expect(room.state().playback?.track.source).toBe("tones-45");
+    expect(room.state().skipVotes).toEqual([]);
+    expect(rejected(act(f, { type: "vote-skip" }, 100_000).out)).toBe("invalid");
+    void e;
+    void g;
     expect(room.state().skipVotes).toEqual([]);
 
     // Quem sai da sala ou muda de status perde o voto atual
@@ -650,6 +651,27 @@ describe("votação para pular", () => {
     expect(room.state().skipVotes).toEqual([b]);
     act(b, { type: "status", status: "away" }, 100_000);
     expect(room.state().skipVotes).toEqual([]);
+  });
+
+  it("reavalia a meta quando alguém desconecta ou é removido, sem esperar voto novo", () => {
+    const { room, join, act } = setup();
+    const owner = join("Dona", true);
+    const [a, b, c, d, e, f, g] = ["A", "B", "C", "D", "E", "F", "G"].map((n) => join(n)) as [string, string, string, string, string, string, string];
+    act(a, { type: "set-playlist", tracks: [local("click-60"), local("tones-45")] }, 60_000);
+    act(a, { type: "join-djs" }, 60_000);
+    // 8 ouvintes -> meta 4; 3 votos não bastam
+    for (const id of [b, c, d]) act(id, { type: "vote-skip" }, 80_000);
+    expect(room.state().playback?.track.source).toBe("click-60");
+    // G cai: 7 ouvintes, meta ainda 4
+    const out1 = room.disconnect(g, 80_000);
+    expect(room.state().playback?.track.source).toBe("click-60");
+    expect(out1.filter((o) => o.msg.type === "room")).toHaveLength(0);
+    // A dona remove F: 6 ouvintes, meta 3 -> pula na hora, com um único estado da sala enviado
+    const out2 = act(owner, { type: "kick", memberId: f }, 80_000).out;
+    expect(room.state().playback?.track.source).toBe("tones-45");
+    expect(room.state().skipVotes).toEqual([]);
+    expect(out2.filter((o) => o.msg.type === "room")).toHaveLength(1);
+    void e;
   });
 
   it("funciona também para pedidos da sala (ROOM_DJ)", () => {
