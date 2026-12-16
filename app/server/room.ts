@@ -45,6 +45,11 @@ import { cleanEquipped } from "../shared/cosmetics.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
 export const RECONNECT_GRACE = 30_000;
+/**
+ * Depois de um reinício do servidor (ADR 0014), quanto tempo (ms) cada vaga espera a pessoa voltar.
+ * Maior que RECONNECT_GRACE porque `npm run public` refaz o build antes de subir.
+ */
+export const RESTART_GRACE = 3 * 60_000;
 export const MAX_MEMBERS = 50;
 export const MAX_DJS = 50;
 const MAX_SEEN_ACTIONS = 2_000;
@@ -65,12 +70,45 @@ interface Seat {
   member: Member;
   resumeKey: string;
   connected: boolean;
-  awaySince: number;
+  /** Até quando a vaga de quem caiu fica guardada (ms). */
+  awayUntil: number;
   playlist: Track[];
   limits: Record<LimitKind, RateLimiter>;
   xp: SeatXp;
   /** Cosméticos comprados (ADR 0012); só eles podem ser equipados. */
   owned: Set<string>;
+}
+
+/** Uma vaga como fica guardada no disco (ADR 0014). */
+export interface SeatSnapshot {
+  member: Member;
+  resumeKey: string;
+  playlist: Track[];
+  owned: string[];
+  xp: XpSnapshot;
+}
+
+/**
+ * Tudo o que a sala precisa para voltar igual depois de um reinício do servidor (ADR 0014). Só JSON.
+ * Fica de fora o que é da conexão (limites de frequência, ações já vistas, quem está online).
+ */
+export interface RoomSnapshot {
+  v: 1;
+  id: string;
+  kind: RoomKind;
+  code: string;
+  ownerKey: string;
+  version: number;
+  playback: Playback | null;
+  djQueue: string[];
+  requests: SongRequest[];
+  lastTurn: "dj" | "room";
+  live: LiveChannel | null;
+  votes: { woot: string[]; meh: string[] };
+  skipVotes: string[];
+  skipVote: SkipVoteSettings;
+  kicked: string[];
+  seats: SeatSnapshot[];
 }
 
 export type JoinResult =
@@ -139,6 +177,71 @@ export class Room {
     this.random = opts.random ?? Math.random;
     this.xpScale = opts.xpScale ?? 1;
     this.lastActive = now;
+  }
+
+  // ---------- guardar e voltar (ADR 0014) ----------
+
+  snapshot(): RoomSnapshot {
+    const st = this.state();
+    return {
+      v: 1,
+      id: this.id,
+      kind: this.kind,
+      code: this.code,
+      ownerKey: this.ownerKey,
+      version: this.version,
+      playback: st.playback,
+      djQueue: st.djQueue,
+      requests: st.requests,
+      lastTurn: this.lastTurn,
+      live: st.live ? { ...st.live } : null,
+      votes: st.votes,
+      skipVotes: st.skipVotes,
+      skipVote: st.skipVote,
+      kicked: [...this.kicked],
+      seats: [...this.seats.values()].map((s) => ({
+        member: structuredClone(s.member),
+        resumeKey: s.resumeKey,
+        playlist: s.playlist.map((t) => ({ ...t })),
+        owned: [...s.owned],
+        xp: s.xp.snapshot(),
+      })),
+    };
+  }
+
+  /**
+   * Remonta a sala guardada. Todo mundo volta como "ausente", com a vaga guardada por `grace` ms: quem
+   * reconectar nesse prazo (o navegador tenta sozinho) volta ao mesmo lugar, na mesma vez da fila.
+   * A faixa continua no mesmo relógio, como se o servidor não tivesse parado.
+   */
+  static restore(snap: RoomSnapshot, opts: Pick<RoomOptions, "catalog" | "random" | "xpScale">, now: number, grace = RESTART_GRACE): Room {
+    const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, ...opts }, now);
+    room.version = snap.version + 1;
+    room.playback = snap.playback;
+    room.djQueue = [...snap.djQueue];
+    room.requests = snap.requests.map((r) => ({ ...r, votes: [...r.votes] }));
+    room.lastTurn = snap.lastTurn;
+    room.live = snap.live;
+    room.votes = { woot: new Set(snap.votes.woot), meh: new Set(snap.votes.meh) };
+    room.skipVotes = new Set(snap.skipVotes);
+    room.skipVote = { ...snap.skipVote };
+    room.kicked = new Set(snap.kicked);
+    for (const s of snap.seats) {
+      const xp = new SeatXp(now, room.xpScale);
+      xp.restore(s.xp);
+      const member: Member = { ...s.member, status: "away", xp: xp.total };
+      room.seats.set(member.id, {
+        member,
+        resumeKey: s.resumeKey,
+        connected: false,
+        awayUntil: now + grace,
+        playlist: s.playlist.map((t) => ({ ...t })),
+        limits: makeLimiters(),
+        xp,
+        owned: new Set(s.owned),
+      });
+    }
+    return room;
   }
 
   // ---------- leitura ----------
@@ -259,7 +362,7 @@ export class Room {
     delete member.equipped;
     const equipped = cleanEquipped(profile.equipped, owned);
     if (Object.keys(equipped).length) member.equipped = equipped;
-    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale), owned: new Set(owned) });
+    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awayUntil: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale), owned: new Set(owned) });
     return { ok: true, memberId: id, resumed: false, out: [{ to: null, except: id, msg: { type: "member-joined", member: { ...member } } }] };
   }
 
@@ -268,7 +371,7 @@ export class Room {
     const s = this.seats.get(memberId);
     if (!s || !s.connected) return [];
     s.connected = false;
-    s.awaySince = now;
+    s.awayUntil = now + RECONNECT_GRACE;
     s.member.status = "away";
     if (this.connectedCount() === 0) this.lastActive = now;
     const out: Out[] = [{ to: null, msg: { type: "member", member: { ...s.member } } }];
@@ -281,7 +384,7 @@ export class Room {
     const out: Out[] = [];
     if (this.connectedCount() > 0) this.lastActive = now;
     for (const s of [...this.seats.values()]) {
-      if (!s.connected && now - s.awaySince >= RECONNECT_GRACE) out.push(...this.removeMember(s.member.id, now));
+      if (!s.connected && now >= s.awayUntil) out.push(...this.removeMember(s.member.id, now));
     }
     // XP de tempo na sala: só quem está conectado, não ausente e fez algo há pouco (SeatXp).
     const eligible = this.connectedCount() >= XP_RULES.minPeople;

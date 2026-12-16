@@ -15,7 +15,7 @@ Navegador de cada pessoa                     Servidor (monólito modular, Node +
 │  Kick                       │              └──────────────┬───────────────────────┘
 └──────────────┬──────────────┘                             │
                │ player oficial, visível                    ▼
-               ▼                                   Estado em memória (protótipo)
+               ▼                                   Estado em memória + SQLite (ADR 0014)
    YouTube / Twitch / Kick (embed)
 ```
 

@@ -39,6 +39,8 @@ export class RoomConnection {
   private stopped = false;
   private profile: Profile;
   private readonly events: RoomEvents;
+  /** Versão do site no servidor da primeira conexão desta página (ADR 0014). */
+  private build: string | undefined;
 
   constructor(roomId: string, code: string, profile: Profile, events: RoomEvents) {
     this.roomId = roomId;
@@ -129,6 +131,16 @@ export class RoomConnection {
   private receive(msg: ServerMessage): void {
     switch (msg.type) {
       case "welcome":
+        // O servidor foi atualizado enquanto a página estava aberta: recarrega para pegar o site novo.
+        // A chave de retorno fica nesta aba, então a página nova volta à mesma vaga.
+        if (msg.build && this.build && msg.build !== this.build) {
+          store.setResume(this.roomId, { memberId: msg.you.memberId, key: msg.you.resumeKey });
+          this.stopped = true;
+          this.ws?.close();
+          location.reload();
+          return;
+        }
+        this.build ??= msg.build;
         this.memberId = msg.you.memberId;
         this.role = msg.you.role;
         store.setResume(this.roomId, { memberId: msg.you.memberId, key: msg.you.resumeKey });

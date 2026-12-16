@@ -1,6 +1,6 @@
-// Registro das salas em memória. Sem banco de dados no protótipo: reiniciar o servidor apaga tudo.
+// Registro das salas em memória. Com um RoomStore (ADR 0014), o servidor grava e remonta as salas daqui.
 import { ROOM_KINDS, type RoomKind } from "../shared/protocol.ts";
-import { newSecret, Room, type LocalTrackInfo } from "./room.ts";
+import { newSecret, Room, type LocalTrackInfo, type RoomSnapshot } from "./room.ts";
 
 export const MAX_ROOMS = 500;
 /** Uma sala sem ninguém conectado por este tempo (ms) é apagada. */
@@ -25,6 +25,15 @@ export class Registry {
     this.rooms.set(room.id, room);
     this.byCode.set(room.code, room.id);
     return { room, ownerKey };
+  }
+
+  /** Remonta uma sala guardada antes do reinício. Ignora ids ou códigos repetidos. */
+  restore(snap: RoomSnapshot, now: number): Room | null {
+    if (this.rooms.has(snap.id) || this.byCode.has(snap.code) || this.rooms.size >= MAX_ROOMS) return null;
+    const room = Room.restore(snap, { catalog: this.catalog, xpScale: this.xpScale }, now);
+    this.rooms.set(room.id, room);
+    this.byCode.set(room.code, room.id);
+    return room;
   }
 
   byLinkCode(code: string): Room | undefined {
