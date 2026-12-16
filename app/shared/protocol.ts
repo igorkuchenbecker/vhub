@@ -60,6 +60,38 @@ export interface Track {
   image?: string;
 }
 
+/** Espera mínima na faixa (ms) antes de abrir votação para pular. */
+export const SKIP_VOTE_DELAY_MS = 15_000;
+/** Tempo mínimo na sala (ms) para poder votar para pular. */
+export const SKIP_VOTE_JOIN_AGE_MS = 60_000;
+/** Duração máxima de uma pausa da sala (ms); depois disso a sala retoma sozinha. */
+export const MAX_PAUSE_MS = 5 * 60_000;
+
+export interface SkipVoteSettings {
+  enabled: boolean;
+  /** Fração mínima de ouvintes ativos (0.3 a 1.0; padrão 0.5). */
+  ratio: number;
+  /** Mínimo absoluto de votos (2 a 10; padrão 3). */
+  minVotes: number;
+}
+
+export const DEFAULT_SKIP_VOTE: SkipVoteSettings = {
+  enabled: true,
+  ratio: 0.5,
+  minVotes: 3,
+};
+
+export interface PlaybackPause {
+  /** Instante (relógio do servidor, ms) em que a pausa começou. */
+  at: number;
+  /** Posição congelada na faixa (ms). */
+  position: number;
+  /** Instante (relógio do servidor, ms) em que a sala retoma sozinha. */
+  until: number;
+  /** Id do membro (dono) que pausou. */
+  by: string;
+}
+
 /** `djId` de uma faixa que veio dos pedidos da sala (não é ninguém da sala). */
 export const ROOM_DJ = "sala";
 
@@ -71,6 +103,8 @@ export interface Playback {
   request?: { by: string; byName: string; byAvatar?: AvatarLook; votes: number };
   /** Instante (relógio do servidor, ms) em que a posição 0 da faixa "aconteceu". */
   startedAt: number;
+  /** Quando o dono pausa a sala, guarda a posição congelada e o limite de retomada. */
+  paused?: PlaybackPause;
 }
 
 export interface LiveChannel {
@@ -89,6 +123,8 @@ export interface Member {
   role: Role;
   status: Status;
   muted: boolean;
+  /** Instante (relógio do servidor, ms) em que entrou na sala (mantido na reconexão). */
+  joinedAt: number;
   /** Destino atual; a posição na tela é interpolada a partir de `from`/`t0`. */
   x: number;
   y: number;
@@ -108,6 +144,10 @@ export interface RoomState {
   /** Fila de DJs, na ordem em que vão tocar. O DJ atual fica fora dela enquanto toca. */
   djQueue: string[];
   votes: { woot: string[]; meh: string[] };
+  /** Ids de quem votou para pular a faixa atual (separado de `votes.meh`). */
+  skipVotes: string[];
+  /** Configuração da votação para pular (ajustável pelo dono). */
+  skipVote: SkipVoteSettings;
   /** Pedidos da sala, já ordenados: mais votos primeiro; empate, o mais antigo. */
   requests: SongRequest[];
   live: LiveChannel | null;
@@ -162,6 +202,9 @@ export type Action =
   /** Só o DJ da vez: duração e título reais do vídeo, lidos do player oficial. */
   | { type: "report-meta"; trackId: string; duration: number; title?: string }
   | { type: "vote"; vote: Vote }
+  | { type: "vote-skip" }
+  | { type: "set-skip-vote"; enabled: boolean; ratio?: number; minVotes?: number }
+  | { type: "pause-room"; paused: boolean }
   /** Fila colaborativa: pedir uma faixa para a sala, votar (liga/desliga) e retirar. */
   | { type: "request-track"; track: TrackInput }
   | { type: "vote-request"; requestId: string }

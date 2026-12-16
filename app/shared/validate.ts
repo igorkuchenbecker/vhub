@@ -8,6 +8,7 @@ import {
   type LiveProvider,
   type Profile,
   type ProfileColor,
+  type SkipVoteSettings,
   type Species,
   type TrackInput,
 } from "./protocol.ts";
@@ -71,6 +72,28 @@ export function validateProfile(p: unknown): Profile | null {
     species: o.species as Species,
     accessory: o.accessory as Accessory,
   };
+}
+
+export function validateSkipVoteSettings(
+  input: { enabled?: unknown; ratio?: unknown; minVotes?: unknown },
+  current: SkipVoteSettings,
+): SkipVoteSettings | null {
+  if (typeof input.enabled !== "boolean") return null;
+  let ratio = current.ratio;
+  if (input.ratio !== undefined) {
+    if (typeof input.ratio !== "number" || !Number.isFinite(input.ratio) || input.ratio < 0.3 || input.ratio > 1) {
+      return null;
+    }
+    ratio = Math.round(input.ratio * 100) / 100;
+  }
+  let minVotes = current.minVotes;
+  if (input.minVotes !== undefined) {
+    if (typeof input.minVotes !== "number" || !Number.isInteger(input.minVotes) || input.minVotes < 2 || input.minVotes > 10) {
+      return null;
+    }
+    minVotes = input.minVotes;
+  }
+  return { enabled: input.enabled, ratio, minVotes };
 }
 
 /**

@@ -78,6 +78,7 @@
       <span id="conn" class="conn" role="status"></span>
       <button id="sound" class="sound" data-icon="volume" hidden><span>Ativar som</span></button>
       <button id="self-pause" class="ghost music-only" aria-pressed="false" data-icon="pause" hidden><span>Pausar só para mim</span></button>
+      <button id="room-pause" class="ghost music-only" aria-pressed="false" data-icon="pause" hidden><span>Pausar sala</span></button>
       <label class="volume music-only">Volume <input id="volume" type="range" min="0" max="100" step="5"></label>
       <button id="share" class="ghost" data-icon="link"><span>Copiar link</span></button>
       <span class="count" title="Pessoas na sala" data-icon="users"><span id="count">0</span><span class="sr-only"> pessoas na sala</span></span>
@@ -124,6 +125,7 @@
         <button id="meh" class="vote meh" aria-pressed="false" data-icon="down"><span>Meh</span> <span id="meh-n" class="n">0</span></button>
         <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
         <button id="woot" class="vote woot" aria-pressed="false" data-icon="up"><span>Curti!</span> <span id="woot-n" class="n">0</span></button>
+        <button id="vote-skip" class="vote skip-vote music-only" aria-pressed="false" data-icon="skip"><span>Pular</span> <span id="vote-skip-n" class="n">0/3</span></button>
       </div>
 
     </main>
@@ -154,6 +156,7 @@
             <button id="dj-leave" hidden>Sair da cabine</button>
             <button id="skip" hidden>Pular faixa</button>
           </div>
+          <p id="skip-voters" class="muted small" hidden></p>
           <h2>Suas próximas faixas <span id="track-count"></span></h2>
           <p id="queue-empty" class="muted small">Adicione faixas para entrar na fila de DJs.</p>
           <ol id="my-list" class="plain-ol"></ol>
@@ -219,6 +222,38 @@
             <p>Código de convite: <code id="invite-code"></code></p>
             <p class="muted small">Só entra quem tem o código (ele vai junto no link). Se ele vazou, troque: o código e o link antigos param de funcionar e quem já está na sala continua.</p>
             <div class="row"><button id="new-link">Trocar código</button></div>
+            <div id="owner-skip-tools" class="owner-skip-settings music-only">
+              <h3>Votação para pular</h3>
+              <label class="check-row">
+                <input id="skip-vote-enabled" type="checkbox" checked>
+                <span>Permitir votação para pular</span>
+              </label>
+              <div class="row">
+                <label class="small">Limiar
+                  <select id="skip-vote-ratio" aria-label="Porcentagem mínima de ouvintes">
+                    <option value="0.3">30% dos ouvintes</option>
+                    <option value="0.4">40% dos ouvintes</option>
+                    <option value="0.5" selected>50% (padrão)</option>
+                    <option value="0.6">60% dos ouvintes</option>
+                    <option value="0.75">75% dos ouvintes</option>
+                    <option value="1">100% dos ouvintes</option>
+                  </select>
+                </label>
+                <label class="small">Mínimo
+                  <select id="skip-vote-min" aria-label="Mínimo de votos para pular">
+                    <option value="2">2 votos</option>
+                    <option value="3" selected>3 votos (padrão)</option>
+                    <option value="4">4 votos</option>
+                    <option value="5">5 votos</option>
+                    <option value="6">6 votos</option>
+                    <option value="7">7 votos</option>
+                    <option value="8">8 votos</option>
+                    <option value="9">9 votos</option>
+                    <option value="10">10 votos</option>
+                  </select>
+                </label>
+              </div>
+            </div>
           </div>
         </section>
       

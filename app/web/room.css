@@ -182,16 +182,19 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 #yt-results .row { margin-top: 4px; }
 @keyframes rise { from { transform: translateY(0) scale(.6); opacity: 0; } 12% { transform: translateY(-6px) scale(1.1); opacity: 1; } to { transform: translateY(-46px) scale(1); opacity: 0; } }
 
-.booth-controls { display: flex; justify-content: center; align-items: center; gap: 16px; }
+.booth-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
 .vote { font-weight: 800; padding: 10px 22px; min-height: 48px; border-width: 2px; border-radius: 999px; background: rgba(10, 8, 30, .6); }
 .vote .icon { width: 20px; height: 20px; }
 .vote .n { font-variant-numeric: tabular-nums; min-width: 1ch; }
 .vote.woot { border-color: var(--neon); color: var(--neon); }
 .vote.meh { border-color: var(--coral); color: var(--coral); }
+.vote.skip-vote { border-color: var(--gold); color: var(--gold); }
 .vote.woot:hover { box-shadow: 0 0 18px rgba(78, 240, 160, .4); }
 .vote.meh:hover { box-shadow: 0 0 18px rgba(255, 107, 107, .4); }
+.vote.skip-vote:hover { box-shadow: 0 0 18px rgba(255, 211, 107, .4); }
 .vote[aria-pressed="true"].woot { background: var(--neon); color: #0b1a14; box-shadow: 0 0 22px rgba(78, 240, 160, .55); }
 .vote[aria-pressed="true"].meh { background: var(--coral); color: #2b0b0b; box-shadow: 0 0 22px rgba(255, 107, 107, .55); }
+.vote[aria-pressed="true"].skip-vote { background: var(--gold); color: #2b1d00; box-shadow: 0 0 22px rgba(255, 211, 107, .55); }
 .reacts { display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(10, 8, 30, .5); border: 1px solid var(--line); }
 .reacts button { width: 44px; height: 44px; padding: 0; font-size: 20px; border-radius: 50%; background: transparent; border-color: transparent; box-shadow: none; }
 .reacts button:hover { background: rgba(255, 255, 255, .08); transform: translateY(-2px) scale(1.08); }
@@ -344,6 +347,11 @@ dialog.profile-modal::backdrop { background: rgba(5, 6, 26, .74); backdrop-filte
 .profile-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .profile-actions .primary { min-height: 42px; padding: 8px 20px; font-size: 15px; }
 
+.owner-skip-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.owner-skip-settings h3 { margin: 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.check-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check-row input { min-height: 0; width: 18px; height: 18px; accent-color: var(--neon); }
+.owner-skip-settings label.small { display: grid; gap: 4px; margin: 0; }
 
 /* XP da sessão (ADR 0010): nível e barra ao lado do perfil; "+2 XP" sobe da cabeça do bicho. */
 .xp-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--gold); white-space: nowrap; }

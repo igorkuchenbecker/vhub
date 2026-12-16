@@ -1,8 +1,24 @@
 // A sala na tela: cena com personagens, cabine, votos, reações, painéis e chat.
-import { REACTIONS, ROOM_DJ, type AvatarLook, type Member, type Playback, type Profile, type RoomKind, type RoomState, type ServerMessage, type Status } from "../shared/protocol.ts";
+import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
+import {
+  DEFAULT_SKIP_VOTE,
+  REACTIONS,
+  ROOM_DJ,
+  SKIP_VOTE_DELAY_MS,
+  SKIP_VOTE_JOIN_AGE_MS,
+  type AvatarLook,
+  type Member,
+  type Playback,
+  type Profile,
+  type RoomKind,
+  type RoomState,
+  type ServerMessage,
+  type Status,
+} from "../shared/protocol.ts";
 import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../shared/space.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
+import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
@@ -133,15 +149,22 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   function renderTop(): void {
     const r = conn.room;
+    const paused = Boolean(r?.playback?.paused);
     let title = kind === "live" ? "Nenhuma live no telão" : "Nada tocando";
     if (r?.playback) title = `${r.playback.track.title} · ${whoPlays(r.playback)}`;
     if (r?.live) title = `${r.live.provider === "twitch" ? "Twitch" : "YouTube"}: ${r.live.channel}`;
+    $("now-label").textContent = kind === "live" ? "No telão" : paused ? "Sala pausada" : "Tocando agora";
     $("now-title").textContent = title;
-    $("app").classList.toggle("playing", Boolean(r?.playback));
-    $("screen-idle").classList.toggle("paused", !r?.playback && !r?.live);
+    $("app").classList.toggle("playing", Boolean(r?.playback && !paused));
+    $("screen-idle").classList.toggle("paused", (!r?.playback && !r?.live) || paused);
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
     $("invite-code").textContent = conn.role === "owner" ? conn.code : "";
+    const roomPauseBtn = $<HTMLButtonElement>("room-pause");
+    roomPauseBtn.hidden = !(kind === "music" && conn.role === "owner" && Boolean(r?.playback));
+    setIconLabel(roomPauseBtn, paused ? "play" : "pause", paused ? "Retomar sala" : "Pausar sala");
+    roomPauseBtn.setAttribute("aria-pressed", String(paused));
+    roomPauseBtn.classList.toggle("sound", paused);
     renderCta();
   }
 
@@ -261,21 +284,82 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
 
   function renderVotes(): void {
-    const v = conn.room?.votes ?? { woot: [], meh: [] };
-    const me = conn.memberId ?? "";
+    const r = conn.room;
+    const pb = r?.playback ?? null;
+    const v = r?.votes ?? { woot: [], meh: [] };
+    const meId = conn.memberId ?? "";
+    const meMember = meId ? conn.members.get(meId) : undefined;
     $("woot-n").textContent = String(v.woot.length);
     $("meh-n").textContent = String(v.meh.length);
-    $("woot").setAttribute("aria-pressed", String(v.woot.includes(me)));
-    $("meh").setAttribute("aria-pressed", String(v.meh.includes(me)));
-    const hasTrack = Boolean(conn.room?.playback);
+    $("woot").setAttribute("aria-pressed", String(v.woot.includes(meId)));
+    $("meh").setAttribute("aria-pressed", String(v.meh.includes(meId)));
+    const hasTrack = Boolean(pb);
     $<HTMLButtonElement>("woot").disabled = !hasTrack;
     $<HTMLButtonElement>("meh").disabled = !hasTrack;
     $("woot").hidden = $("meh").hidden = kind === "live";
+
+    const settings = r?.skipVote ?? DEFAULT_SKIP_VOTE;
+    const skipVotes = r?.skipVotes ?? [];
+    const voteSkipBtn = $<HTMLButtonElement>("vote-skip");
+    voteSkipBtn.hidden = kind === "live" || !settings.enabled;
+    let activeListeners = 0;
+    for (const m of conn.members.values()) if (m.status === "listening") activeListeners++;
+    const needed = skipVotesNeeded(activeListeners, settings);
+    $("vote-skip-n").textContent = `${skipVotes.length}/${needed}`;
+    const skipVoted = skipVotes.includes(meId);
+    voteSkipBtn.setAttribute("aria-pressed", String(skipVoted));
+
+    if (!pb) {
+      voteSkipBtn.disabled = true;
+      voteSkipBtn.title = "Nada tocando";
+    } else if (skipVoted) {
+      voteSkipBtn.disabled = false;
+      voteSkipBtn.title = "Tirar meu voto para pular";
+    } else if (meMember?.status !== "listening") {
+      voteSkipBtn.disabled = true;
+      voteSkipBtn.title = "Disponível apenas para ouvintes ativos";
+    } else {
+      const now = conn.serverNow();
+      const joinLeft = meMember ? Math.ceil((SKIP_VOTE_JOIN_AGE_MS - (now - meMember.joinedAt)) / 1000) : 0;
+      const trackLeft = Math.ceil((SKIP_VOTE_DELAY_MS - expectedPosition(pb, now)) / 1000);
+      if (joinLeft > 0) {
+        voteSkipBtn.disabled = true;
+        voteSkipBtn.title = `Aguarde ${joinLeft} s na sala para votar para pular`;
+      } else if (trackLeft > 0) {
+        voteSkipBtn.disabled = true;
+        voteSkipBtn.title = `Disponível em ${trackLeft} s (após 15 s da faixa)`;
+      } else {
+        voteSkipBtn.disabled = false;
+        voteSkipBtn.title = "Votar para pular esta faixa";
+      }
+    }
+
+    const votersEl = $("skip-voters");
+    if (kind === "music" && settings.enabled && conn.isMod() && skipVotes.length > 0) {
+      const voters = skipVotes.map((id) => name(id)).join(", ");
+      votersEl.textContent = `Votos para pular (${skipVotes.length}/${needed}): ${voters}`;
+      votersEl.hidden = false;
+      if (!voteSkipBtn.disabled) voteSkipBtn.title = `${voteSkipBtn.title} · Votaram: ${voters}`;
+    } else {
+      votersEl.textContent = "";
+      votersEl.hidden = true;
+    }
   }
 
   function renderPanels(): void {
     const r = conn.room;
     const me = conn.memberId;
+    if (kind === "music" && conn.role === "owner") {
+      const sv = r?.skipVote ?? DEFAULT_SKIP_VOTE;
+      const enabledEl = $<HTMLInputElement>("skip-vote-enabled");
+      const ratioEl = $<HTMLSelectElement>("skip-vote-ratio");
+      const minEl = $<HTMLSelectElement>("skip-vote-min");
+      enabledEl.checked = sv.enabled;
+      ratioEl.value = String(sv.ratio);
+      minEl.value = String(sv.minVotes);
+      ratioEl.disabled = !sv.enabled;
+      minEl.disabled = !sv.enabled;
+    }
     // Fila de DJs
     const queue = r?.djQueue ?? [];
     $("djq-n").textContent = String(queue.length);
@@ -737,7 +821,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const serverNow = conn.serverNow();
     const v = conn.room?.votes ?? { woot: [], meh: [] };
     const djId = conn.room?.playback?.djId ?? null;
-    const playing = Boolean(conn.room?.playback);
+    const playing = Boolean(conn.room?.playback && !conn.room.playback.paused);
     const nowMs = Date.now();
     // 1) onde cada um está pela regra do servidor; 2) afasta quem se sobrepõe; 3) suaviza.
     const raw: { id: string; x: number; y: number }[] = [];
@@ -838,6 +922,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   });
   $("woot").onclick = () => conn.act({ type: "vote", vote: "woot" });
   $("meh").onclick = () => conn.act({ type: "vote", vote: "meh" });
+  $("vote-skip").onclick = () => conn.act({ type: "vote-skip" });
+  $("room-pause").onclick = () => conn.act({ type: "pause-room", paused: !conn.room?.playback?.paused });
   $("reacts").replaceChildren(...REACTIONS.map((e) => button(e, () => conn.act({ type: "react", emoji: e }), `reagir com ${e}`)));
   $<HTMLFormElement>("chat-form").onsubmit = (ev) => {
     ev.preventDefault();
@@ -849,6 +935,15 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("dj-leave").onclick = () => conn.act({ type: "leave-djs" });
   $("skip").onclick = () => conn.act({ type: "skip" });
   $("new-link").onclick = () => conn.act({ type: "new-link" });
+  const sendSkipVoteSettings = () => {
+    const enabled = $<HTMLInputElement>("skip-vote-enabled").checked;
+    const ratio = Number($<HTMLSelectElement>("skip-vote-ratio").value);
+    const minVotes = Number($<HTMLSelectElement>("skip-vote-min").value);
+    conn.act({ type: "set-skip-vote", enabled, ratio, minVotes });
+  };
+  $<HTMLInputElement>("skip-vote-enabled").onchange = sendSkipVoteSettings;
+  $<HTMLSelectElement>("skip-vote-ratio").onchange = sendSkipVoteSettings;
+  $<HTMLSelectElement>("skip-vote-min").onchange = sendSkipVoteSettings;
   $("screen-cta-btn").onclick = () => {
     selectTab(kind === "live" ? "live" : "dj");
     $<HTMLElement>(kind === "live" ? "live-input" : "yt-query").focus();
@@ -868,6 +963,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     if (conn.connected) conn.act({ type: "status", status: document.hidden ? "away" : "listening" });
   });
 
+  setInterval(() => {
+    if (kind === "music" && conn.room?.playback) renderVotes();
+  }, 1000);
   conn.connect();
   requestAnimationFrame(frame);
   (window as unknown as Record<string, unknown>).__vhub = conn; // ajuda testes e depuração
