@@ -1,5 +1,6 @@
 // Contrato entre o navegador e o servidor do vhub. JSON sobre WebSocket.
 // O servidor recusa versões de protocolo diferentes da sua.
+import type { XpReason } from "./xp.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -130,6 +131,8 @@ export interface Member {
   fromX: number;
   fromY: number;
   t0: number;
+  /** XP desta sessão na sala (ADR 0010); o nível sai de `levelInfo`. */
+  xp: number;
 }
 
 /** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */
@@ -254,6 +257,8 @@ export type ServerMessage =
   | { type: "moved"; memberId: string; fromX: number; fromY: number; x: number; y: number; t0: number }
   | { type: "chat"; memberId: string; text: string; at: number }
   | { type: "react"; memberId: string; emoji: Reaction }
+  /** Só para quem ganhou: quanto, por quê e o total novo. */
+  | { type: "xp"; amount: number; reason: XpReason; total: number }
   | { type: "playlist"; tracks: Track[] }
   | { type: "link"; code: string }
   | { type: "rejected"; actionId: string; reason: RejectReason }

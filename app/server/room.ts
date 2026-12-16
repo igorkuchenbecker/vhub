@@ -39,6 +39,8 @@ import {
   validLiveChannel,
 } from "../shared/validate.ts";
 import { makeLimiters, type LimitKind, type RateLimiter } from "./rate.ts";
+import { SeatXp, type XpReason } from "./xp.ts";
+import { XP_RULES } from "../shared/xp.ts";
 
 /** Quanto tempo (ms) quem caiu continua na sala como "ausente", com lugar e vez guardados. */
 export const RECONNECT_GRACE = 30_000;
@@ -65,6 +67,7 @@ interface Seat {
   awaySince: number;
   playlist: Track[];
   limits: Record<LimitKind, RateLimiter>;
+  xp: SeatXp;
 }
 
 export type JoinResult =
@@ -78,6 +81,8 @@ export interface RoomOptions {
   ownerKey: string;
   catalog: ReadonlyMap<string, LocalTrackInfo>;
   random?: () => number;
+  /** Encurta os tempos do XP (1/30: 5 min viram 10 s), para testar. Padrão 1. */
+  xpScale?: number;
 }
 
 export function newSecret(bytes = 16): string {
@@ -92,6 +97,11 @@ export function sameSecret(given: unknown, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Ações que contam como "fez algo na sala" para o XP de tempo. */
+const ACTIVE_ACTIONS: ReadonlySet<string> = new Set([
+  "chat", "react", "move", "vote", "vote-skip", "vote-request", "request-track", "join-djs", "append-track", "append-tracks",
+]);
+
 export class Room {
   readonly id: string;
   readonly kind: RoomKind;
@@ -99,6 +109,7 @@ export class Room {
   private readonly ownerKey: string;
   private readonly catalog: ReadonlyMap<string, LocalTrackInfo>;
   private readonly random: () => number;
+  private readonly xpScale: number;
 
   private version = 0;
   private playback: Playback | null = null;
@@ -123,6 +134,7 @@ export class Room {
     this.ownerKey = opts.ownerKey;
     this.catalog = opts.catalog;
     this.random = opts.random ?? Math.random;
+    this.xpScale = opts.xpScale ?? 1;
     this.lastActive = now;
   }
 
@@ -199,6 +211,7 @@ export class Room {
     if (existing && resume && existing.resumeKey === resume.key) {
       existing.connected = true;
       existing.member.status = "listening";
+      existing.xp.touch(now);
       return { ok: true, memberId: existing.member.id, resumed: true, out: [{ to: null, except: existing.member.id, msg: { type: "member", member: { ...existing.member } } }] };
     }
     if (this.seats.size >= MAX_MEMBERS) return { ok: false, reason: "full" };
@@ -219,8 +232,9 @@ export class Room {
       fromX: spot.x,
       fromY: spot.y,
       t0: now,
+      xp: 0,
     };
-    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters() });
+    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awaySince: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale) });
     return { ok: true, memberId: id, resumed: false, out: [{ to: null, except: id, msg: { type: "member-joined", member: { ...member } } }] };
   }
 
@@ -244,6 +258,12 @@ export class Room {
     for (const s of [...this.seats.values()]) {
       if (!s.connected && now - s.awaySince >= RECONNECT_GRACE) out.push(...this.removeMember(s.member.id, now));
     }
+    // XP de tempo na sala: só quem está conectado, não ausente e fez algo há pouco (SeatXp).
+    const eligible = this.connectedCount() >= XP_RULES.minPeople;
+    for (const s of this.seats.values()) {
+      if (!s.connected) continue;
+      this.grant(s, s.xp.tickTime(now, eligible && s.member.status !== "away"), "time", out);
+    }
     let pb = this.playback;
     if (pb?.paused && now >= pb.paused.until) {
       this.resumePlayback(pb.paused.until);
@@ -251,7 +271,7 @@ export class Room {
       pb = this.playback;
     }
     if (pb && !pb.paused && now >= pb.startedAt + pb.track.duration) {
-      this.finishCurrent(true);
+      this.finishCurrent(true, pb.startedAt + pb.track.duration, out);
       this.startNext(pb.startedAt + pb.track.duration, out);
       out.push(this.roomOut());
     }
@@ -284,6 +304,7 @@ export class Room {
       : action.type === "update-profile" ? "profile"
       : "other";
     if (!seat.limits[limit].allow(now)) return reject("rate-limited");
+    if (ACTIVE_ACTIONS.has(action.type)) seat.xp.touch(now);
 
     const me = seat.member;
     const isMod = me.role === "owner" || me.role === "mod";
@@ -361,8 +382,8 @@ export class Room {
         if (!this.playback) return reject("invalid");
         if (this.playback.djId !== memberId && this.playback.request?.by !== memberId && !isMod) return reject("forbidden");
         if (baseVersion !== this.version) return reject("stale");
-        this.finishCurrent(true);
         const out: Out[] = [];
+        this.finishCurrent(true, now, out);
         this.startNext(now, out);
         out.push(this.roomOut());
         return { out, disconnect: [] };
@@ -621,7 +642,7 @@ export class Room {
   /** Tira alguém da cabine ou da fila de DJs. Se estiver tocando, a faixa acaba agora. */
   private leaveBooth(memberId: string, now: number, out: Out[]): boolean {
     if (this.playback?.djId === memberId) {
-      this.finishCurrent(false);
+      this.finishCurrent(false, now, out);
       this.startNext(now, out);
       return true;
     }
@@ -631,10 +652,18 @@ export class Room {
     return true;
   }
 
-  /** Encerra a faixa atual. `requeueDj`: o DJ volta para o fim da fila de DJs. */
-  private finishCurrent(requeueDj: boolean): void {
+  /**
+   * Encerra a faixa atual. `requeueDj`: o DJ volta para o fim da fila de DJs.
+   * O DJ ganha XP pelos woots de outras pessoas (o próprio woot não conta).
+   */
+  private finishCurrent(requeueDj: boolean, now: number, out: Out[]): void {
     const pb = this.playback;
     if (!pb) return;
+    const dj = this.seats.get(pb.djId);
+    if (dj) {
+      const woots = [...this.votes.woot].filter((id) => id !== pb.djId).length;
+      if (woots > 0) this.grant(dj, dj.xp.wooted(woots, now), "woot", out);
+    }
     this.playback = null;
     this.skipVotes.clear();
     if (requeueDj && this.seats.has(pb.djId) && !this.djQueue.includes(pb.djId)) this.djQueue.push(pb.djId);
@@ -650,7 +679,7 @@ export class Room {
     this.votes = { woot: new Set(), meh: new Set() };
     this.skipVotes.clear();
     if (this.requests.length > 0 && (this.lastTurn === "dj" || this.djQueue.length === 0)) {
-      this.playRequest(at);
+      this.playRequest(at, out);
       return;
     }
     while (this.djQueue.length > 0) {
@@ -666,14 +695,16 @@ export class Room {
       return;
     }
     if (this.requests.length > 0) {
-      this.playRequest(at);
+      this.playRequest(at, out);
       return;
     }
     this.version++;
   }
 
-  private playRequest(at: number): void {
+  private playRequest(at: number, out: Out[]): void {
     const req = this.requests.shift()!;
+    const by = this.seats.get(req.by);
+    if (by) this.grant(by, by.xp.requestPlayed(at), "request", out);
     this.playback = {
       track: req.track,
       djId: ROOM_DJ,
@@ -711,7 +742,7 @@ export class Room {
     this.pruneSkipVotes();
     const needed = skipVotesNeeded(this.activeListenerCount(), this.skipVote);
     if (this.skipVotes.size < needed) return false;
-    this.finishCurrent(true);
+    this.finishCurrent(true, now, out);
     this.startNext(now, out);
     return true;
   }
@@ -786,6 +817,14 @@ export class Room {
       if (p) return p;
     }
     return { x: 480, y: 300 };
+  }
+
+  /** Registra XP já calculado por SeatXp: avisa quem ganhou e atualiza o membro para todos. */
+  private grant(seat: Seat, amount: number, reason: XpReason, out: Out[]): void {
+    if (amount <= 0) return;
+    seat.member.xp = seat.xp.total;
+    out.push({ to: seat.member.id, msg: { type: "xp", amount, reason, total: seat.xp.total } });
+    out.push(this.memberOut(seat.member));
   }
 
   private roomOut(): Out {
