@@ -10,16 +10,18 @@ export class Registry {
   private rooms = new Map<string, Room>();
   private byCode = new Map<string, string>();
   private readonly catalog: ReadonlyMap<string, LocalTrackInfo>;
+  private readonly xpScale: number;
 
-  constructor(catalog: ReadonlyMap<string, LocalTrackInfo>) {
+  constructor(catalog: ReadonlyMap<string, LocalTrackInfo>, xpScale = 1) {
     this.catalog = catalog;
+    this.xpScale = xpScale;
   }
 
   create(kind: unknown, now: number): { room: Room; ownerKey: string } | null {
     if (!(ROOM_KINDS as readonly unknown[]).includes(kind)) return null;
     if (this.rooms.size >= MAX_ROOMS) return null;
     const ownerKey = newSecret();
-    const room = new Room({ id: newSecret(9), kind: kind as RoomKind, code: newSecret(9), ownerKey, catalog: this.catalog }, now);
+    const room = new Room({ id: newSecret(9), kind: kind as RoomKind, code: newSecret(9), ownerKey, catalog: this.catalog, xpScale: this.xpScale }, now);
     this.rooms.set(room.id, room);
     this.byCode.set(room.code, room.id);
     return { room, ownerKey };

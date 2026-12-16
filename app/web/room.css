@@ -353,6 +353,14 @@ dialog.profile-modal::backdrop { background: rgba(5, 6, 26, .74); backdrop-filte
 .check-row input { min-height: 0; width: 18px; height: 18px; accent-color: var(--neon); }
 .owner-skip-settings label.small { display: grid; gap: 4px; margin: 0; }
 
+/* XP da sessão (ADR 0010): nível e barra ao lado do perfil; "+2 XP" sobe da cabeça do bicho. */
+.xp-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--gold); white-space: nowrap; }
+.xp-chip b { font-weight: 700; }
+.xp-bar { width: 44px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.xp-bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .6s ease-out; }
+.xp-pop { font-size: 13px; font-weight: 700; fill: var(--gold); paint-order: stroke; stroke: rgba(0, 0, 0, .6); stroke-width: 3px; animation: rise 2.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .xp-pop { animation: none; } .xp-bar i { transition: none; } }
+
 /* Perfil salvo no servidor (ADR 0011). */
 .profile-account { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .profile-account summary { cursor: pointer; font-weight: 600; }

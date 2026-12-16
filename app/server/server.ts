@@ -30,6 +30,8 @@ export interface ServerOptions {
   /** Origens aceitas no WebSocket (ex.: https://vhub.example). Vazio = todas (desenvolvimento). */
   allowedOrigins?: string[];
   tickMs?: number;
+  /** Encurta os tempos do XP para testar (1/30: 5 min viram 10 s). Padrão 1. */
+  xpScale?: number;
   searchVideos?: (query: string) => Promise<VideoSearchResult[]>;
   /** Pasta do site pronto (`npm run build` gera `dist/`). Sem ela, só API e WebSocket. */
   staticDir?: string;
@@ -93,7 +95,7 @@ const MAX_BODY = 1024;
 
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const now = opts.now ?? Date.now;
-  const registry = new Registry(opts.catalog ?? LOCAL_CATALOG);
+  const registry = new Registry(opts.catalog ?? LOCAL_CATALOG, opts.xpScale);
   /** Sockets por sala e por membro. */
   const sockets = new Map<string, Map<string, WebSocket>>();
   const createLimits = new Map<string, RateLimiter>();

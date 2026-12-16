@@ -132,6 +132,18 @@ continua na sala, mas não ouve.
 - Se a pessoa puser o Spotify para tocar em outro aparelho, o vhub retoma uma vez; se acontecer de
   novo, desiste até a próxima faixa e avisa.
 
+## XP (só da sessão)
+
+- Ao lado de "Meu perfil" aparecem o nível e a barra de XP; a aba Pessoas mostra o nível de cada um.
+- O XP vem do **tempo na sala**, não do tempo vendo o vídeo: +2 a cada 5 min, se a sala tem 2+
+  pessoas e você falou, reagiu, votou, pediu ou andou nos últimos 10 min (ausente não conta). Também
+  +5 por woot de outra pessoa na faixa que você tocou como DJ e +10 quando um pedido seu toca (até 3
+  por hora). Tetos por dia: 120 de tempo, 300 no total.
+- Nesta versão o XP some quando você sai da sala ([ADR 0010](../docs/adr/0010-xp-por-tempo-na-sala.md)).
+- Para testar sem esperar, suba o servidor com `VHUB_XP_RAPIDO=1` (no PowerShell:
+  `$env:VHUB_XP_RAPIDO = "1"` antes do `npm.cmd run dev` ou `npm.cmd run public`): 5 min viram 10 s.
+  Duas abas são duas pessoas, então dá para testar sozinho.
+
 ## Perfil salvo (sem e-mail)
 
 - Ao abrir o vhub, o navegador ganha um perfil anônimo no servidor: nome e bicho ficam salvos em
