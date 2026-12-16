@@ -6,7 +6,7 @@ describe("espaço da sala", () => {
     expect(clampDestination(-50, 9999)).toEqual({ x: 18, y: 396 });
   });
   it("leva o destino para fora dos móveis e recusa valores inválidos", () => {
-    expect(clampDestination(480, 40)).toEqual({ x: 480, y: 142 }); // clique na cabine: vai até a frente dela
+    expect(clampDestination(480, 40)).toEqual({ x: 480, y: 168 }); // clique no palco: vai até a beira da pista
     expect(clampDestination(Number.NaN, 10)).toBeNull();
   });
   it("interpola a caminhada na velocidade comum", () => {

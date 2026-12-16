@@ -4,7 +4,7 @@ import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../share
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
-import { buildScene, createSofa } from "./scene-art.ts";
+import { buildScene, DJ_SPOT } from "./scene-art.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { wrapBubble } from "./speech.ts";
@@ -85,8 +85,6 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
-  const sofa = createSofa();
-  $<SVGGElement>("crowd").append(sofa);
 
   document.title = kind === "live" ? "vhub · sala de live" : "vhub · sala de música";
   $("app").classList.toggle("live", kind === "live");
@@ -248,7 +246,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $<SVGTextElement>("dj-name").textContent = pb?.request ? `Pedido de ${reqName}` : dj ? `DJ ${dj.name}` : "";
     if (dj) {
       const c = createCharacter(dj.species, dj.color, dj.accessory);
-      c.setAttribute("transform", "translate(480 98) scale(1.25)"); // atrás da mesa: aparecem cabeça, fones e tronco
+      c.setAttribute("transform", `translate(${DJ_SPOT.x} ${DJ_SPOT.y}) scale(${DJ_SPOT.scale})`); // atrás da mesa: aparecem cabeça, fones e tronco
       c.classList.add("dancing");
       if (isMeDj) {
         c.setAttribute("data-me", "true");
@@ -751,10 +749,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     for (const id of bubbles.keys()) placeBubble(id);
     if (reorder || needSort) {
       needSort = false;
-      // Quem está mais embaixo na tela é desenhado por cima; o sofá entra na mesma ordem.
+      // Quem está mais embaixo na tela é desenhado por cima.
       const crowd = $<SVGGElement>("crowd");
       const items: { y: number; node: SVGGElement }[] = [...avatars.values()].map((a) => ({ y: a.y, node: a.node }));
-      items.push({ y: Number(sofa.getAttribute("data-y")), node: sofa });
       items.sort((x, y) => x.y - y.y).forEach((it) => crowd.append(it.node));
     }
     requestAnimationFrame(frame);
