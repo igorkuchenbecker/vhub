@@ -1,281 +1,345 @@
-// Personagens originais e simples, desenhados em SVG por código.
-// Direção de arte: noite neon, traço escuro grosso, todos com fones.
-// Arte provisória e original do vhub; a arte final virá num passo próprio, com licença registrada.
-// Partes com classe leg-l/leg-r, ear, tail e arm são animadas pelo CSS quando o personagem anda.
+// Bichos do vhub em pixel art (ADR 0021), no mesmo estilo do cenário e dos móveis isométricos.
+// Cada bicho é desenhado em visão diagonal (três quartos) olhando para a direita, em duas versões:
+// de frente (andando para baixo na tela) e de costas (andando para cima). Para a esquerda, quem chama
+// espelha o desenho. Arte original do vhub, desenhada por código; licença do código (AGPL-3.0-only).
+// Camadas com classe leg-l/leg-r, ear, tail e arm são animadas pelo CSS quando o bicho anda.
 import type { Accessory, Species } from "../shared/protocol.ts";
 import type { Equipped } from "../shared/cosmetics.ts";
-import { drawAura, drawBack, drawHead, drawPet } from "./cosmetics-art.ts";
+import { drawAura, drawBackItem, drawHeadItem, drawPet } from "./cosmetics-art.ts";
+import { INK, Pix, PX, shade } from "./pixel.ts";
 
 const NS = "http://www.w3.org/2000/svg";
-const INK = "#16122b";
+export type View = "front" | "back";
 
-type Attrs = Record<string, string | number>;
-function el(tag: string, attrs: Attrs, parent?: Element): SVGElement {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  parent?.append(e);
-  return e;
+/** Cabeça de cada espécie, em pixels da arte: centro e raios. Fones e chapéus se apoiam nela. */
+export interface Head {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
 }
-
-function shade(hex: string, k: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k)));
-  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
-}
-
-const stroke = { stroke: INK, "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" };
-
-/** Olhos fechados e felizes (como quem curte a música). */
-function happyEyes(g: Element, y: number, dx = 7): void {
-  for (const sx of [-dx, dx]) el("path", { d: `M ${sx - 4} ${y} q 4 -4 8 0`, fill: "none", ...stroke }, g);
-}
-
-function headphones(g: Element, cy: number, r: number): void {
-  el("path", { d: `M ${-r} ${cy} a ${r} ${r} 0 0 1 ${2 * r} 0`, fill: "none", stroke: INK, "stroke-width": 4 }, g);
-  for (const sx of [-r, r]) {
-    el("rect", { x: sx - 5, y: cy - 6, width: 10, height: 14, rx: 4, fill: "#4ef0a0", ...stroke }, g);
-    el("rect", { x: sx - 2.5, y: cy - 3, width: 3, height: 6, rx: 1.5, fill: "#d9fff0", opacity: 0.8 }, g);
-  }
-}
-
-/** Duas pernas separadas (classes leg-l e leg-r) para o passo animado ao andar. */
-function legs(g: Element, color = INK, width = 5): void {
-  el("path", { class: "leg leg-l", d: "M -6 -10 L -7 0", ...stroke, stroke: color, "stroke-width": width }, g);
-  el("path", { class: "leg leg-r", d: "M 6 -10 L 7 0", ...stroke, stroke: color, "stroke-width": width }, g);
-}
-
-function body(g: Element, color: string, legColor = INK): void {
-  // Corpo e pernas genéricos para espécies "de pé". Pernas antes do corpo: o topo delas fica escondido.
-  legs(g, legColor);
-  el("rect", { x: -11, y: -30, width: 22, height: 22, rx: 8, fill: shade(color, 0.75), ...stroke }, g);
-}
-
-/** Bochechas rosadas. */
-function cheeks(g: Element, y: number, dx: number): void {
-  for (const sx of [-dx, dx]) el("ellipse", { cx: sx, cy: y, rx: 2.8, ry: 1.8, fill: "#ff8fb1", opacity: 0.75 }, g);
-}
-
-/** Cachecol na cor da pessoa (para bichos com corpo de cor fixa). */
-function scarf(g: Element, color: string, y: number): void {
-  el("path", { d: `M 5 ${y + 3} l 4 9 l 4 -2 l -3 -8`, fill: shade(color, 0.8), ...stroke, "stroke-width": 2 }, g);
-  el("rect", { x: -12, y, width: 24, height: 6, rx: 3, fill: color, ...stroke, "stroke-width": 2.5 }, g);
-}
-
-const draw: Record<Species, (g: Element, color: string) => number> = {
-  octopus(g, c) {
-    for (let i = 0; i < 6; i++) {
-      const x = -15 + i * 6;
-      el("path", { class: `leg ${i % 2 ? "leg-r" : "leg-l"}`, d: `M ${x} -14 q ${i % 2 ? 6 : -6} 8 ${i < 3 ? -4 : 4} 14`, fill: "none", stroke: c, "stroke-width": 6, "stroke-linecap": "round" }, g);
-    }
-    el("ellipse", { cx: 0, cy: -28, rx: 19, ry: 18, fill: c, ...stroke }, g);
-    happyEyes(g, -28);
-    return -28;
-  },
-  cat(g, c) {
-    body(g, c);
-    el("path", { class: "tail", d: "M 10 -14 q 18 -4 12 -22", fill: "none", stroke: c, "stroke-width": 5, "stroke-linecap": "round" }, g);
-    el("path", { d: "M -16 -44 L -12 -58 L -4 -48 Z M 16 -44 L 12 -58 L 4 -48 Z", fill: c, ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -40, rx: 17, ry: 14, fill: c, ...stroke }, g);
-    happyEyes(g, -41, 6);
-    return -40;
-  },
-  skull(g, c) {
-    el("rect", { x: -12, y: -30, width: 24, height: 22, rx: 6, fill: shade(c, 0.6), ...stroke }, g);
-    for (const y of [-25, -19, -13]) el("path", { d: `M -6 ${y} h 12`, stroke: "#e9ecff", "stroke-width": 2 }, g);
-    el("path", { d: "M -6 -9 L -7 0 M 6 -9 L 7 0", stroke: "#e9ecff", "stroke-width": 4, "stroke-linecap": "round" }, g);
-    el("circle", { cx: 0, cy: -42, r: 15, fill: "#f2f0e6", ...stroke }, g);
-    for (const sx of [-6, 6]) el("ellipse", { cx: sx, cy: -43, rx: 4, ry: 5, fill: INK }, g);
-    el("path", { d: "M -5 -32 h 10", ...stroke, "stroke-width": 2 }, g);
-    return -42;
-  },
-  mushroom(g, c) {
-    body(g, "#f2d7c2");
-    el("ellipse", { cx: 0, cy: -38, rx: 13, ry: 12, fill: "#f7e3d3", ...stroke }, g);
-    happyEyes(g, -37, 5);
-    el("path", { d: "M -24 -44 q 24 -34 48 0 Z", fill: c, ...stroke }, g);
-    for (const [x, y] of [[-12, -50], [2, -58], [13, -49]]) el("circle", { cx: x!, cy: y!, r: 3.5, fill: "#f7e3d3" }, g);
-    return -40;
-  },
-  crow(g, c) {
-    body(g, "#2b2650");
-    el("path", { d: "M -12 -24 q -12 4 -10 14 M 12 -24 q 12 4 10 14", fill: "none", stroke: "#2b2650", "stroke-width": 6, "stroke-linecap": "round" }, g);
-    el("circle", { cx: 0, cy: -40, r: 14, fill: "#2b2650", ...stroke }, g);
-    el("path", { d: "M 8 -42 L 24 -38 L 8 -34 Z", fill: "#ffd36b", ...stroke, "stroke-width": 2 }, g);
-    el("circle", { cx: 2, cy: -44, r: 2.5, fill: "#e9ecff" }, g);
-    el("path", { d: "M -14 -46 q 14 -8 28 0", fill: "none", stroke: c, "stroke-width": 4 }, g);
-    return -40;
-  },
-  kid(g, c) {
-    body(g, c);
-    el("circle", { cx: 0, cy: -40, r: 14, fill: "#f7d2b5", ...stroke }, g);
-    el("path", { d: "M -15 -42 q 2 -18 16 -16 q 14 -2 14 16 q -8 -10 -16 -8 q -8 -2 -14 8 Z", fill: shade(c, 0.5), ...stroke }, g);
-    happyEyes(g, -39, 5);
-    return -40;
-  },
-  frog(g, c) {
-    legs(g, shade(c, 0.6), 6);
-    el("rect", { x: -12, y: -30, width: 24, height: 22, rx: 10, fill: shade(c, 0.85), ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -18, rx: 7, ry: 6, fill: "#f4ffe0", opacity: 0.7 }, g);
-    for (const sx of [-9, 9]) el("circle", { cx: sx, cy: -49, r: 7, fill: c, ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -38, rx: 20, ry: 13, fill: c, ...stroke }, g);
-    for (const sx of [-9, 9]) {
-      el("circle", { cx: sx, cy: -49, r: 4.2, fill: "#fff" }, g);
-      el("circle", { cx: sx + 0.8, cy: -48.5, r: 2.2, fill: INK }, g);
-    }
-    el("path", { d: "M -9 -36 q 9 7 18 0", fill: "none", ...stroke, "stroke-width": 2.5 }, g);
-    cheeks(g, -35, 13);
-    return -38;
-  },
-  chicken(g, c) {
-    legs(g, "#ffa53b", 3.5);
-    el("path", { class: "tail", d: "M -11 -22 q -12 -6 -9 -18 q 4 7 8 8 q -2 -9 3 -13 q 2 9 8 13 Z", fill: "#fbf7ee", ...stroke, "stroke-width": 2.5 }, g);
-    el("ellipse", { cx: 0, cy: -19, rx: 14, ry: 12, fill: "#fbf7ee", ...stroke }, g);
-    el("path", { d: "M 6 -23 q 10 3 4 12 q -6 -2 -4 -12 Z", fill: "#e8e0cc", ...stroke, "stroke-width": 2 }, g);
-    el("path", { d: "M -6 -51 q -3 -8 3 -7 q 2 -8 7 -3 q 6 -3 4 5 Z", fill: "#ff4f6d", ...stroke, "stroke-width": 2.5 }, g);
-    el("circle", { cx: 0, cy: -40, r: 13, fill: "#fbf7ee", ...stroke }, g);
-    happyEyes(g, -42, 5);
-    el("path", { d: "M -4 -37 L 4 -37 L 0 -31 Z", fill: "#ffb020", ...stroke, "stroke-width": 2 }, g);
-    cheeks(g, -36, 9);
-    scarf(g, c, -29);
-    return -40;
-  },
-  panda(g, c) {
-    body(g, c, INK);
-    for (const sx of [-12, 12]) el("circle", { cx: sx, cy: -51, r: 5.5, fill: INK }, g);
-    el("ellipse", { cx: 0, cy: -40, rx: 17, ry: 15, fill: "#f7f5ef", ...stroke }, g);
-    for (const sx of [-7, 7]) {
-      el("ellipse", { cx: sx, cy: -41, rx: 4.5, ry: 5.5, fill: INK, transform: `rotate(${sx < 0 ? 25 : -25} ${sx} -41)` }, g);
-      el("circle", { cx: sx + (sx < 0 ? 1 : -1), cy: -42, r: 1.6, fill: "#fff" }, g);
-    }
-    el("ellipse", { cx: 0, cy: -35, rx: 2.4, ry: 1.7, fill: INK }, g);
-    el("path", { d: "M -3 -32.5 q 1.5 2 3 0 q 1.5 2 3 0", fill: "none", ...stroke, "stroke-width": 1.5 }, g);
-    cheeks(g, -35, 12);
-    return -40;
-  },
-  bear(g, c) {
-    legs(g, shade(c, 0.55), 6);
-    el("rect", { x: -12, y: -30, width: 24, height: 22, rx: 9, fill: shade(c, 0.8), ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -19, rx: 6.5, ry: 6, fill: "#f6e3cf", opacity: 0.8 }, g);
-    for (const sx of [-13, 13]) {
-      el("circle", { cx: sx, cy: -51, r: 6, fill: c, ...stroke }, g);
-      el("circle", { cx: sx, cy: -51, r: 2.8, fill: shade(c, 0.6) }, g);
-    }
-    el("circle", { cx: 0, cy: -40, r: 16, fill: c, ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -34.5, rx: 7, ry: 5, fill: "#f6e3cf", ...stroke, "stroke-width": 2 }, g);
-    el("ellipse", { cx: 0, cy: -36.5, rx: 2.8, ry: 2, fill: INK }, g);
-    el("path", { d: "M -2.5 -33 q 2.5 2 5 0", fill: "none", ...stroke, "stroke-width": 1.5 }, g);
-    happyEyes(g, -43, 6);
-    return -40;
-  },
-  shark(g, c) {
-    legs(g, shade(c, 0.6), 5);
-    el("path", { class: "tail", d: "M -10 -14 q -10 -2 -14 -14 q 0 10 -4 20 q 9 -1 18 -3 Z", fill: shade(c, 0.85), ...stroke }, g);
-    el("path", { d: "M -4 -57 L 3 -73 L 10 -52 Z", fill: shade(c, 0.9), ...stroke }, g);
-    for (const sx of [-1, 1]) el("path", { d: `M ${13 * sx} -28 l ${9 * sx} 9 l ${-9 * sx} -1 Z`, fill: shade(c, 0.8), ...stroke, "stroke-width": 2.5 }, g);
-    el("path", { d: "M -14 -9 Q -17 -48 0 -60 Q 17 -48 14 -9 Q 0 -5 -14 -9 Z", fill: c, ...stroke }, g);
-    el("path", { d: "M -9 -11 Q -10 -30 0 -33 Q 10 -30 9 -11 Q 0 -8 -9 -11 Z", fill: "#eef6ff" }, g);
-    for (const sx of [-6, 6]) {
-      el("circle", { cx: sx, cy: -45, r: 2.7, fill: INK }, g);
-      el("circle", { cx: sx + 0.9, cy: -45.9, r: 0.9, fill: "#fff" }, g);
-    }
-    el("path", { d: "M -9 -38 q 9 8 18 0 Z", fill: "#3b1030", ...stroke, "stroke-width": 2.2 }, g);
-    el("path", { d: "M -7 -37.6 l 2 2.6 l 2 -2.4 l 2 2.6 l 2 -2.6 l 2 2.4 l 2 -2.6 Z", fill: "#fff" }, g);
-    cheeks(g, -40, 11);
-    return -45;
-  },
-  bunny(g, c) {
-    body(g, c, shade(c, 0.55));
-    for (const sx of [-1, 1]) {
-      const ear = el("g", { class: `ear ${sx < 0 ? "ear-l" : "ear-r"}` }, g);
-      const t = `rotate(${sx * 10} ${7 * sx} -60)`;
-      el("ellipse", { cx: 7 * sx, cy: -60, rx: 5.5, ry: 13, fill: c, ...stroke, transform: t }, ear);
-      el("ellipse", { cx: 7 * sx, cy: -59, rx: 2.4, ry: 8.5, fill: "#ff9bd2", opacity: 0.85, transform: t }, ear);
-    }
-    el("ellipse", { cx: 0, cy: -40, rx: 15, ry: 14, fill: c, ...stroke }, g);
-    happyEyes(g, -42, 5.5);
-    el("ellipse", { cx: 0, cy: -37, rx: 2.2, ry: 1.6, fill: "#ff6b9a" }, g);
-    el("rect", { x: -2.2, y: -35, width: 4.4, height: 4, rx: 1, fill: "#fff", ...stroke, "stroke-width": 1.3 }, g);
-    cheeks(g, -36, 10);
-    return -40;
-  },
-  fox(g, c) {
-    el("path", { class: "tail", d: "M 9 -13 q 22 -1 19 -25 q -8 7 -16 6 Z", fill: c, ...stroke }, g);
-    el("path", { d: "M 23 -31 q 5 -4 5 -7 q -3 3 -8 3 Z", fill: "#fff4e6" }, g);
-    body(g, c);
-    for (const sx of [-1, 1]) {
-      el("path", { d: `M ${15 * sx} -45 L ${13 * sx} -62 L ${4 * sx} -51 Z`, fill: c, ...stroke }, g);
-      el("path", { d: `M ${12.5 * sx} -49 L ${12 * sx} -57 L ${7.5 * sx} -51 Z`, fill: shade(c, 0.55) }, g);
-    }
-    el("ellipse", { cx: 0, cy: -40, rx: 17, ry: 13.5, fill: c, ...stroke }, g);
-    el("path", { d: "M -15 -38 q 7 9 15 5 q 8 4 15 -5 q -5 11 -15 11 q -10 0 -15 -11 Z", fill: "#fff4e6" }, g);
-    el("ellipse", { cx: 0, cy: -34.5, rx: 2.6, ry: 2, fill: INK }, g);
-    happyEyes(g, -42, 6.5);
-    return -40;
-  },
-  penguin(g, c) {
-    for (const sx of [-1, 1]) el("ellipse", { class: `leg ${sx < 0 ? "leg-l" : "leg-r"}`, cx: 6 * sx, cy: -1.5, rx: 5.5, ry: 2.8, fill: "#ffa53b", ...stroke, "stroke-width": 2 }, g);
-    for (const sx of [-1, 1]) el("path", { class: "arm", d: `M ${13 * sx} -30 q ${8 * sx} 8 ${4 * sx} 16 q ${-4 * sx} -6 ${-5 * sx} -12 Z`, fill: "#2b2650", ...stroke, "stroke-width": 2.5 }, g);
-    el("ellipse", { cx: 0, cy: -22, rx: 15, ry: 18, fill: "#2b2650", ...stroke }, g);
-    el("ellipse", { cx: 0, cy: -19, rx: 10, ry: 13, fill: "#f4f6ff" }, g);
-    el("circle", { cx: 0, cy: -41, r: 14, fill: "#2b2650", ...stroke }, g);
-    for (const sx of [-5, 5]) el("circle", { cx: sx, cy: -40, r: 6, fill: "#f4f6ff" }, g);
-    happyEyes(g, -41, 5);
-    el("path", { d: "M -3.5 -36 L 3.5 -36 L 0 -31.5 Z", fill: "#ffa53b", ...stroke, "stroke-width": 1.8 }, g);
-    cheeks(g, -36, 9);
-    scarf(g, c, -30);
-    return -41;
-  },
+const H = (cy = -15, rx = 7, ry = 6, cx = 0.5): Head => ({ cx, cy, rx, ry });
+export const HEADS: Record<Species, Head> = {
+  octopus: H(-10, 8, 7.5),
+  cat: H(),
+  skull: H(-16, 7, 6.5),
+  mushroom: H(-13, 6, 5),
+  crow: H(-16, 6.5, 6),
+  kid: H(),
+  frog: H(-14, 8.5, 5.5),
+  chicken: H(-16, 6, 5.5),
+  panda: H(-15, 7.5, 6.5),
+  bear: H(-15, 7.5, 6.5),
+  shark: H(-15, 7, 7),
+  bunny: H(-15, 6.5, 6),
+  fox: H(-15, 7.5, 6),
+  penguin: H(-17, 6, 5.5),
 };
 
-/** Raio do arco dos fones: acompanha a largura da cabeça de cada bicho. */
-const HEADPHONE_R: Partial<Record<Species, number>> = { octopus: 20, frog: 21, chicken: 15, panda: 18, bear: 17, shark: 15, bunny: 16, fox: 18, penguin: 15 };
+/** Altura do centro da cabeça, em unidades da cena (os pés ficam em y = 0). */
+export const HEAD_Y = Object.fromEntries(Object.entries(HEADS).map(([s, h]) => [s, h.cy * PX])) as Record<Species, number>;
 
-function accessory(g: Element, kind: Accessory, headY: number, color: string): void {
-  if (kind === "beanie") el("path", { d: `M -14 ${headY - 8} q 14 -20 28 0 Z`, fill: shade(color, 0.45), ...stroke }, g);
-  if (kind === "cap") el("path", { d: `M -13 ${headY - 8} q 13 -16 26 0 h 10`, fill: "#ff6b6b", ...stroke }, g);
-  if (kind === "goggles") {
-    for (const sx of [-6, 6]) el("circle", { cx: sx, cy: headY - 11, r: 5, fill: "#6bc7ff", ...stroke, "stroke-width": 2 }, g);
-  }
-}
-
-export const HEAD_Y: Record<Species, number> = {
-  octopus: -28,
-  cat: -40,
-  skull: -42,
-  mushroom: -40,
-  crow: -40,
-  kid: -40,
-  frog: -38,
-  chicken: -40,
-  panda: -40,
-  bear: -40,
-  shark: -45,
-  bunny: -40,
-  fox: -40,
-  penguin: -41,
-};
-
-/** Recorte quadrado centrado na cabeça e fones/acessórios (exclui pernas e sombra no chão). */
+/** Recorte quadrado centrado na cabeça e nos fones (exclui pernas e sombra no chão). */
 export function headViewBox(species: Species): string {
   const hy = HEAD_Y[species] ?? HEAD_Y.kid;
-  return `-28 ${hy - 33} 56 56`;
+  return `-24 ${(hy - 28).toFixed(1)} 50 50`;
 }
 
-/** Monta um personagem. Os pés ficam em (0, 0). */
+/** As camadas de um bicho, de trás para a frente. */
+class Sprite {
+  /** Rabo: atrás do corpo quando o bicho vem para a frente, na frente quando vai embora. */
+  tail = new Pix();
+  legL = new Pix();
+  legR = new Pix();
+  body = new Pix();
+  over = new Pix(); // por cima do corpo: barriga, cachecol
+  arm = new Pix();
+  earL = new Pix(); // atrás da cabeça
+  earR = new Pix();
+  head = new Pix();
+  readonly v: View;
+  readonly h: Head;
+  constructor(v: View, h: Head) {
+    this.v = v;
+    this.h = h;
+  }
+  get front(): boolean {
+    return this.v === "front";
+  }
+}
+
+/** Pernas curtas e corpo arredondado, a base da maioria dos bichos. */
+function biped(s: Sprite, bodyC: string, legC = shade(bodyC, 0.5)): void {
+  s.legL.rect(-4, -3, 2, 3, legC);
+  s.legR.rect(1, -3, 2, 3, legC);
+  s.body.oval(0, -6, 5, 4.3, bodyC);
+}
+
+function head(s: Sprite, c: string, o = {}): Pix {
+  const { cx, cy, rx, ry } = s.h;
+  return s.head.oval(cx, cy, rx, ry, c, o);
+}
+
+/** Olhos (de frente): dois traços de 1x2 virados para a direita, com brilho opcional. */
+function eyes(s: Sprite, y = s.h.cy - 1, xs: [number, number] = [2, 5], c = INK): void {
+  if (!s.front) return;
+  for (const x of xs) s.head.dot(x, y, c).dot(x, y + 1, c);
+}
+
+function cheeks(s: Sprite, y = s.h.cy + 2, xs: [number, number] = [1, 6]): void {
+  if (!s.front) return;
+  for (const x of xs) s.head.dot(x, y, "#ff8fb1");
+}
+
+const draw: Record<Species, (s: Sprite, c: string) => void> = {
+  octopus(s, c) {
+    // Seis tentáculos alternando, que viram as "pernas" do passo.
+    for (let i = 0; i < 6; i++) {
+      const x = -6 + i * 2.4;
+      (i % 2 ? s.legR : s.legL).rect(Math.round(x), -5, 2, 5, shade(c, 0.85));
+    }
+    head(s, c);
+    eyes(s, -11, [2, 5]);
+    cheeks(s, -8, [1, 7]);
+  },
+  cat(s, c) {
+    biped(s, shade(c, 0.8));
+    s.tail.line(-4, -4, -8, -7, c, 2).line(-8, -7, -8, -12, c, 2);
+    s.earL.poly([[-6, -18], [-5.5, -24], [-1.5, -20]], c);
+    s.earR.poly([[3, -20.5], [6.5, -24], [7.5, -17.5]], c);
+    if (s.front) s.earR.dot(6, -21, "#ff9bd2");
+    head(s, c);
+    eyes(s);
+    if (s.front) s.head.dot(4, -13, "#ff6b9a");
+    cheeks(s);
+  },
+  skull(s, c) {
+    s.legL.rect(-4, -3, 2, 3, "#e9ecff");
+    s.legR.rect(1, -3, 2, 3, "#e9ecff");
+    s.body.oval(0, -6, 5, 4.3, shade(c, 0.55));
+    for (const y of [-8, -6]) s.over.rect(-2, y, 5, 1, "#e9ecff", true);
+    head(s, "#f2f0e6");
+    if (s.front) {
+      s.head.rect(1, -18, 2, 2, INK, true).rect(4, -18, 2, 2, INK, true);
+      s.head.dot(4, -15, INK);
+      for (const x of [1, 3, 5]) s.head.dot(x, -12, INK);
+    } else s.head.dot(-2, -19, "#cfcabb").dot(-1, -18, "#cfcabb");
+  },
+  mushroom(s, c) {
+    biped(s, "#f2d7c2");
+    head(s, "#f7e3d3");
+    // Chapéu: metade de cima de uma elipse larga, com bolinhas.
+    s.head.oval(0.5, -17, 9.5, 6, c, { maxY: -16 });
+    for (const [x, y] of [[-5, -18], [0, -21], [5, -18]] as const) s.head.rect(x, y, 2, 2, "#f7e3d3", true);
+    eyes(s, -14, [2, 4]);
+    cheeks(s, -12, [1, 5]);
+  },
+  crow(s, c) {
+    biped(s, "#2b2650", "#ffb020");
+    s.arm.oval(-3, -6, 2, 3.5, "#3a3470");
+    head(s, "#2b2650");
+    s.head.rect(-4, -22, 9, 1, c, true); // topete na cor da pessoa
+    if (s.front) {
+      s.head.poly([[6, -18], [11, -16], [6, -14]], "#ffd36b");
+      s.head.dot(3, -18, "#e9ecff").dot(3, -17, INK);
+    } else s.head.poly([[6.5, -18], [9, -16.5], [6.5, -15]], "#ffd36b");
+  },
+  kid(s, c) {
+    biped(s, c, "#2b2650");
+    head(s, "#f7d2b5");
+    const hair = shade(c, 0.45);
+    if (s.front) {
+      s.head.oval(0, -18, 7.5, 4, hair, { maxY: -18, dark: false });
+      s.head.rect(-6, -18, 3, 4, hair, true);
+    } else s.head.oval(0.5, -16, 7.5, 5.5, hair, { maxY: -12, dark: false });
+    eyes(s, -15, [2, 5]);
+    cheeks(s, -12, [1, 6]);
+  },
+  frog(s, c) {
+    biped(s, shade(c, 0.85), shade(c, 0.55));
+    if (s.front) s.over.oval(1, -6, 2.5, 2.5, "#f4ffe0", { dark: false, light: false }, true);
+    for (const x of [-2.5, 4]) s.earL.oval(x, -19, 2.8, 2.8, c);
+    head(s, c);
+    if (s.front) {
+      for (const x of [-3, 4]) s.head.dot(x, -20, "#fff").dot(x + 1, -20, "#fff").dot(x + 1, -19, INK).dot(x, -19, "#fff");
+      s.head.rect(1, -12, 6, 1, INK, true);
+      cheeks(s, -13, [0, 7]);
+    }
+  },
+  chicken(s, c) {
+    s.legL.rect(-3, -3, 1, 3, "#ffa53b").rect(-4, -1, 2, 1, "#ffa53b");
+    s.legR.rect(2, -3, 1, 3, "#ffa53b").rect(2, -1, 2, 1, "#ffa53b");
+    s.tail.poly([[-4, -6], [-9, -12], [-8, -7], [-10, -9], [-6, -3]], "#fbf7ee");
+    s.body.oval(0, -6, 5.5, 4.5, "#fbf7ee");
+    s.earL.poly([[-2, -21], [-1, -24], [1, -22], [2, -25], [4, -21]], "#ff4f6d");
+    head(s, "#fbf7ee");
+    s.over.rect(-5, -11, 11, 2, c).rect(-6, -10, 2, 4, c);
+    if (s.front) {
+      s.head.poly([[6, -17], [10, -15.5], [6, -14]], "#ffb020");
+      s.head.dot(6, -13, "#ff4f6d").dot(6, -12, "#ff4f6d");
+      eyes(s, -18, [2, 4]);
+    } else s.head.dot(7, -16, "#ffb020");
+  },
+  panda(s, c) {
+    biped(s, c, INK);
+    for (const x of [-5.5, 5]) s.earL.oval(x, -20, 2.3, 2.3, "#2a2440", { light: false });
+    head(s, "#f7f5ef");
+    if (s.front) {
+      s.head.rect(1, -17, 2, 3, "#2a2440", true).rect(4, -17, 2, 3, "#2a2440", true);
+      s.head.dot(2, -16, "#fff").dot(5, -16, "#fff");
+      s.head.dot(4, -13, INK);
+      cheeks(s, -12, [0, 7]);
+    }
+  },
+  bear(s, c) {
+    biped(s, shade(c, 0.8));
+    for (const x of [-5.5, 5]) s.earL.oval(x, -20.5, 2.5, 2.5, c);
+    if (s.front) s.earL.dot(5, -21, shade(c, 0.6));
+    head(s, c);
+    if (s.front) {
+      s.head.oval(4, -12.5, 2.8, 2, "#f6e3cf", { dark: false, light: false }, true);
+      s.head.dot(5, -13, INK).dot(6, -13, INK);
+    }
+    eyes(s, -17, [1, 5]);
+  },
+  shark(s, c) {
+    s.legL.rect(-4, -3, 2, 3, shade(c, 0.6));
+    s.legR.rect(1, -3, 2, 3, shade(c, 0.6));
+    s.tail.poly([[-5, -5], [-10, -11], [-9, -4], [-11, -1], [-5, -2]], shade(c, 0.85));
+    s.earL.poly([[-1, -21], [2, -27], [4.5, -20]], shade(c, 0.9)); // barbatana
+    s.head.oval(0.5, -11.5, 7, 10.5, c);
+    s.arm.poly([[-5, -10], [-9, -5], [-4, -6]], shade(c, 0.8));
+    if (s.front) {
+      s.head.oval(3, -7, 3.5, 4.5, "#eef6ff", { dark: false, light: false }, true);
+      s.head.dot(3, -16, INK).dot(6, -16, INK);
+      s.head.rect(2, -13, 5, 1, "#3b1030", true).dot(3, -12, "#fff").dot(5, -12, "#fff");
+      cheeks(s, -14, [2, 7]);
+    }
+  },
+  bunny(s, c) {
+    biped(s, c);
+    s.earL.oval(-2.5, -24, 1.8, 5, c);
+    s.earR.oval(2.5, -24.5, 1.8, 5, c);
+    if (s.front) s.earR.rect(2, -27, 1, 5, "#ff9bd2", true);
+    head(s, c);
+    eyes(s, -16, [2, 5]);
+    if (s.front) s.head.dot(5, -13, "#ff6b9a").dot(5, -12, "#fff");
+    cheeks(s, -13, [1, 6]);
+  },
+  fox(s, c) {
+    s.tail.oval(-7, -7, 3, 5.5, c, { dark: false }).oval(-8, -11, 2, 2, "#fff4e6", { dark: false, light: false }, true);
+    biped(s, c, shade(c, 0.45));
+    s.earL.poly([[-6, -18], [-5, -25], [-1, -20]], c);
+    s.earR.poly([[3, -20], [7, -25], [8, -17]], c);
+    if (s.front) s.earR.dot(6, -21, shade(c, 0.5));
+    head(s, c);
+    if (s.front) {
+      s.head.poly([[1, -13], [8.5, -15], [7, -10], [2, -10]], "#fff4e6", true);
+      s.head.dot(7, -14, INK);
+      eyes(s, -17, [2, 5]);
+    } else s.head.dot(7, -13, "#fff4e6");
+  },
+  penguin(s, c) {
+    s.legL.rect(-4, -2, 3, 2, "#ffa53b");
+    s.legR.rect(1, -2, 3, 2, "#ffa53b");
+    s.body.oval(0, -7, 6, 6, "#2b2650");
+    if (s.front) s.over.oval(1.5, -6, 3.5, 4.5, "#f4f6ff", { dark: false, light: false }, true);
+    s.arm.oval(-5, -7, 1.6, 3.5, "#3a3470");
+    head(s, "#2b2650");
+    if (s.front) {
+      s.head.oval(3.5, -17, 3, 2.5, "#f4f6ff", { dark: false, light: false }, true);
+      s.head.dot(3, -18, INK).dot(5, -18, INK);
+      s.head.poly([[6, -17], [9, -16], [6, -15]], "#ffa53b");
+    }
+    s.over.rect(-5, -13, 11, 2, c).rect(-6, -12, 2, 4, c);
+  },
+};
+
+/** Fones de ouvido: a concha do lado que está para a tela e o arco por cima da cabeça. */
+function headphones(g: Element, h: Head): void {
+  const p = new Pix();
+  const left = Math.floor(h.cx - h.rx) - 1;
+  const cy = Math.round(h.cy);
+  for (let a = 190; a <= 330; a += 6) {
+    const r = (a * Math.PI) / 180;
+    p.set(Math.round(h.cx + (h.rx + 0.3) * Math.cos(r) - 0.5), Math.round(h.cy + (h.ry + 0.6) * Math.sin(r) - 0.5), "#4ef0a0");
+  }
+  p.rect(left, cy - 3, 3, 4, "#4ef0a0").dot(left + 1, cy - 2, "#d9fff0");
+  p.render(g, "phones");
+}
+
+/** Acessórios grátis do perfil, no mesmo estilo. */
+function accessory(g: Element, kind: Accessory, h: Head, color: string, v: View): void {
+  if (kind === "none") return;
+  const p = new Pix();
+  const top = h.cy - h.ry;
+  if (kind === "beanie") {
+    p.oval(h.cx, top + 2.5, h.rx + 0.5, 4, shade(color, 0.5), { maxY: Math.round(top + 2) });
+    p.rect(Math.round(h.cx) - 1, Math.round(top) - 2, 2, 2, "#f1f2ff");
+  }
+  if (kind === "cap") {
+    p.oval(h.cx, top + 2.5, h.rx, 4, "#ff6b6b", { maxY: Math.round(top + 2) });
+    p.rect(Math.round(h.cx), Math.round(top + 2), Math.round(h.rx) + 3, 1, "#d94a4a");
+  }
+  if (kind === "goggles") {
+    const y = Math.round(h.cy - h.ry * 0.5);
+    if (v === "front") {
+      p.rect(Math.floor(h.cx - h.rx), y, 3, 1, "#2b2650");
+      p.oval(h.cx + 1.5, y + 0.5, 1.7, 1.7, "#6bc7ff", { dark: false }).oval(h.cx + 5, y + 0.5, 1.7, 1.7, "#6bc7ff", { dark: false });
+    } else p.rect(Math.floor(h.cx - h.rx), y, Math.round(h.rx * 2), 1, "#2b2650");
+  }
+  p.render(g, "acc");
+}
+
+function drawView(parent: Element, species: Species, color: string, acc: Accessory, eq: Equipped, v: View): void {
+  const h = HEADS[species] ?? HEADS.kid;
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", `v-${v}`);
+  parent.append(g);
+  const s = new Sprite(v, h);
+  (draw[species] ?? draw.kid)(s, color);
+  if (s.front) s.tail.render(g, "tail");
+  if (eq.back && s.front) drawBackItem(g, eq, h, v);
+  s.legL.render(g, "leg leg-l");
+  s.legR.render(g, "leg leg-r");
+  s.body.render(g, "body");
+  if (!s.front) s.tail.render(g, "tail");
+  s.over.render(g);
+  if (eq.back && !s.front) drawBackItem(g, eq, h, v);
+  s.arm.render(g, "arm");
+  s.earL.render(g, "ear ear-l");
+  s.earR.render(g, "ear ear-r");
+  s.head.render(g, "head");
+  headphones(g, h);
+  if (!drawHeadItem(g, eq, h, v)) accessory(g, acc, h, color, v);
+}
+
+/** Sombra no chão em degraus de pixel, embaixo dos pés. */
+function shadow(root: Element): void {
+  const s = new Pix();
+  s.oval(0, 0, 8.5, 2.2, "rgba(5,3,20,.3)", { dark: false, light: false });
+  s.oval(0, 0, 5.5, 1.4, "rgba(5,3,20,.45)", { dark: false, light: false }, true);
+  s.render(root, "shadow", false);
+}
+
+/** Monta um bicho. Os pés ficam em (0, 0); começa de frente. Troque com setView. */
 export function createCharacter(species: Species, color: string, acc: Accessory, eq: Equipped = {}): SVGGElement {
-  const root = el("g", { class: "char" }) as SVGGElement;
-  // Sombra com borda suave (duas elipses, sem filtro: barato com muita gente na sala).
-  el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 20, ry: 6, fill: "rgba(5,3,20,.28)" }, root);
-  el("ellipse", { class: "shadow", cx: 0, cy: 1, rx: 13, ry: 3.8, fill: "rgba(5,3,20,.4)" }, root);
-  const hy = HEAD_Y[species] ?? HEAD_Y.kid;
-  if (eq.aura) drawAura(root, eq, hy);
+  const root = document.createElementNS(NS, "g") as SVGGElement;
+  root.setAttribute("class", "char px");
+  root.setAttribute("data-view", "front");
+  shadow(root);
+  const h = HEADS[species] ?? HEADS.kid;
+  if (eq.aura) drawAura(root, eq, h);
   drawPet(root, eq);
-  const bob = el("g", { class: "bob" }, root);
-  if (eq.back) drawBack(bob, eq, hy, color);
-  const headY = (draw[species] ?? draw.kid)(bob, color);
-  // Brilho no alto da cabeça: dá volume ao desenho.
-  el("ellipse", { cx: -6, cy: headY - 8, rx: 5, ry: 2.6, fill: "#fff", opacity: 0.38, transform: `rotate(-20 -6 ${headY - 8})` }, bob);
-  headphones(bob, headY - 2, HEADPHONE_R[species] ?? 16);
-  if (!drawHead(bob, eq, headY)) accessory(bob, acc, headY, color);
+  const bob = document.createElementNS(NS, "g");
+  bob.setAttribute("class", "bob");
+  root.append(bob);
+  drawView(bob, species, color, acc, eq, "front");
+  drawView(bob, species, color, acc, eq, "back");
   return root;
+}
+
+/** Mostra o bicho de frente (andando para baixo na tela) ou de costas (andando para cima). */
+export function setView(char: Element, view: View): void {
+  if (char.getAttribute("data-view") !== view) char.setAttribute("data-view", view);
 }
