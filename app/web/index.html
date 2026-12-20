@@ -325,6 +325,29 @@
       </div>
     </dialog>
 
+    <dialog id="trade-modal" class="profile-modal trade-modal" aria-labelledby="trade-title">
+      <div class="profile-form">
+        <div class="profile-head">
+          <h2 id="trade-title">Troca</h2>
+        </div>
+        <div class="trade-cols">
+          <section>
+            <h3 class="small">Você oferece</h3>
+            <ul id="trade-mine" class="trade-list plain"></ul>
+          </section>
+          <section>
+            <h3 id="trade-their-title" class="small">A outra pessoa oferece</h3>
+            <ul id="trade-theirs" class="trade-list plain"></ul>
+          </section>
+        </div>
+        <p id="trade-status" class="profile-status" role="status"></p>
+        <div class="profile-actions">
+          <button id="trade-cancel" type="button" class="ghost">Cancelar troca</button>
+          <button id="trade-ready" type="button" class="primary" aria-pressed="false">Confirmar troca</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="rank-modal" class="profile-modal rank-modal" aria-labelledby="rank-title">
       <div class="profile-form">
         <div class="profile-head">

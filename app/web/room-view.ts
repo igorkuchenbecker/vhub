@@ -21,6 +21,7 @@ import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { mountShop } from "./shop.ts";
+import { mountTrade } from "./trade.ts";
 import { mountRanking } from "./ranking.ts";
 import { medalBadge } from "./medal.ts";
 import { medalFor, medalLabel } from "../shared/medals.ts";
@@ -105,6 +106,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
   profilePanel = mountProfilePanel(conn);
   const shop = mountShop(conn);
+  const trade = mountTrade(conn, (text) => systemLine(text));
   mountRanking();
 
   const sceneSvg = $<SVGSVGElement>("scene");
@@ -456,6 +458,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
           t.textContent = tag;
           li.append(t);
         }
+        if (m.id !== me) li.append(button("trocar", () => trade.start(m.id), `propor uma troca a ${m.name}`));
         const canModerate = m.id !== me && m.role !== "owner" && (conn.role === "owner" || (conn.role === "mod" && m.role === "member"));
         if (canModerate) {
           li.append(button(m.muted ? "liberar fala" : "silenciar", () => conn.act({ type: "mute", memberId: m.id, muted: !m.muted })));
@@ -798,6 +801,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     onQueueMessage?.(msg);
     onSpotifyMessage?.(msg);
     const profileHandled = profilePanel?.onMessage(msg) ?? false;
+    if (trade.onMessage(msg)) return;
     shop.onMessage(msg);
     switch (msg.type) {
       case "welcome":

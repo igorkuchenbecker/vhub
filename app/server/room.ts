@@ -282,6 +282,22 @@ export class Room {
     return [this.memberOut(s.member)];
   }
 
+  /** Item que saiu numa troca (ADR 0019): deixa de poder ser equipado e sai do bicho se estava nele. */
+  removeOwned(memberId: string, itemId: string): Out[] {
+    const s = this.seats.get(memberId);
+    if (!s || !s.owned.delete(itemId)) return [];
+    const eq = s.member.equipped;
+    const slot = eq && (Object.keys(eq) as (keyof typeof eq)[]).find((k) => eq[k] === itemId);
+    if (!eq || !slot) return [];
+    delete eq[slot];
+    if (!Object.keys(eq).length) delete s.member.equipped;
+    return [this.memberOut(s.member)];
+  }
+
+  isConnected(memberId: string): boolean {
+    return this.seats.get(memberId)?.connected ?? false;
+  }
+
   /** Item comprado na loja: passa a poder ser equipado nesta vaga. */
   addOwned(memberId: string, itemId: string): void {
     this.seats.get(memberId)?.owned.add(itemId);
