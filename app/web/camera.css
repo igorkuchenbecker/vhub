@@ -1,0 +1,24 @@
+/* Câmera da sala (ADR 0022): botões de zoom no canto e gestos na cena. */
+#scene { touch-action: pan-y; }
+#scene.zoomed { touch-action: none; cursor: grab; }
+#scene.zoomed:active { cursor: grabbing; }
+.cam-ctl { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: flex; gap: 6px; }
+.cam-ctl button { min-width: 40px; min-height: 40px; padding: 4px 10px; background: rgba(10, 8, 30, .85); border-color: #3cf2ff; font-weight: 800; font-size: 18px; line-height: 1; }
+.cam-ctl #cam-reset { font-size: 17px; }
+.cam-ctl button[disabled] { opacity: .4; cursor: default; }
+.cam-ctl button[hidden] { display: none; }
+@media (max-width: 700px) {
+  .cam-ctl { right: 8px; bottom: 8px; }
+  .cam-ctl { gap: 4px; }
+  .cam-ctl button { min-width: 34px; min-height: 34px; padding: 2px 8px; }
+}
+/* Celular em pé: a sala ganha altura (a página rola até o chat) e os botões de voto e reação viram uma
+   faixa só, que rola de lado, em vez de três fileiras que espremiam a cena. */
+@media (max-width: 560px) {
+  .app:not(.live) { grid-template-rows: auto minmax(520px, 80dvh) minmax(320px, 1fr); }
+  .app:not(.live) .stage-wrap > .tv { min-height: 340px; }
+  .booth-controls { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+  .booth-controls > * { flex: none; }
+  .booth-controls .vote { min-height: 40px; padding: 6px 12px; }
+  .booth-controls .reacts button { width: 36px; height: 36px; min-height: 36px; font-size: 18px; }
+}
