@@ -166,6 +166,10 @@ continua na sala, mas não ouve.
   da sala) é uma curtida, guardada no perfil. Medalhas fixas em 10, 50, 100, 500, 1 mil, 5 mil, 10 mil…
   aparecem na aba Pessoas e no ranking, e a sala inteira vê quando alguém ganha uma. Aba **Curtidas** no
   ranking (desde sempre); **DJ da semana** conta curtidas da semana. [ADR 0015](../docs/adr/0015-curtidas-e-medalhas.md).
+- **Quarto e salas abertas:** **Meu quarto** (página inicial) abre uma sala de música só sua, que volta sempre
+  no mesmo link. O dono de qualquer sala dá um nome e marca "Mostrar na lista" (aba Pessoas) para ela aparecer
+  em **Salas abertas**, onde qualquer um entra sem convite. `VHUB_QUARTOS=off` desliga os quartos.
+  [ADR 0018](../docs/adr/0018-quarto-proprio-e-salas-abertas.md).
 
 ## Atualizar sem perder a sala
 

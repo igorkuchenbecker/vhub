@@ -10,6 +10,7 @@ import {
   SKIP_VOTE_JOIN_AGE_MS,
   type Action,
   type LiveChannel,
+  type OpenRoom,
   type Member,
   type Playback,
   type Profile,
@@ -33,6 +34,7 @@ import {
   MAX_PLAYLIST,
   MAX_REQUESTS,
   MAX_REQUESTS_PER_MEMBER,
+  cleanRoomName,
   validateProfile,
   validateSkipVoteSettings,
   validDuration,
@@ -109,6 +111,10 @@ export interface RoomSnapshot {
   skipVote: SkipVoteSettings;
   kicked: string[];
   seats: SeatSnapshot[];
+  /** ADR 0018 (opcionais: salas guardadas antes disso voltam sem nome e fora da lista). */
+  name?: string;
+  listed?: boolean;
+  home?: boolean;
 }
 
 export type JoinResult =
@@ -124,6 +130,10 @@ export interface RoomOptions {
   random?: () => number;
   /** Encurta os tempos do XP (1/30: 5 min viram 10 s), para testar. Padrão 1. */
   xpScale?: number;
+  /** Quarto de um perfil (ADR 0018), com nome e lista guardados no perfil. */
+  home?: boolean;
+  name?: string;
+  listed?: boolean;
 }
 
 export function newSecret(bytes = 16): string {
@@ -167,6 +177,10 @@ export class Room {
   private seen = new Set<string>();
   /** Último instante com alguém conectado (para o registro apagar salas vazias). */
   lastActive: number;
+  /** ADR 0018: nome dado pelo dono, se aparece na lista de salas abertas e se é o quarto de alguém. */
+  name = "";
+  listed = false;
+  readonly home: boolean;
 
   constructor(opts: RoomOptions, now: number) {
     this.id = opts.id;
@@ -177,6 +191,9 @@ export class Room {
     this.random = opts.random ?? Math.random;
     this.xpScale = opts.xpScale ?? 1;
     this.lastActive = now;
+    this.home = opts.home ?? false;
+    this.name = cleanRoomName(opts.name);
+    this.listed = opts.listed ?? false;
   }
 
   // ---------- guardar e voltar (ADR 0014) ----------
@@ -199,6 +216,9 @@ export class Room {
       skipVotes: st.skipVotes,
       skipVote: st.skipVote,
       kicked: [...this.kicked],
+      name: this.name,
+      listed: this.listed,
+      home: this.home,
       seats: [...this.seats.values()].map((s) => ({
         member: structuredClone(s.member),
         resumeKey: s.resumeKey,
@@ -215,7 +235,7 @@ export class Room {
    * A faixa continua no mesmo relógio, como se o servidor não tivesse parado.
    */
   static restore(snap: RoomSnapshot, opts: Pick<RoomOptions, "catalog" | "random" | "xpScale">, now: number, grace = RESTART_GRACE): Room {
-    const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, ...opts }, now);
+    const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, home: snap.home === true, name: snap.name, listed: snap.listed === true, ...opts }, now);
     room.version = snap.version + 1;
     room.playback = snap.playback;
     room.djQueue = [...snap.djQueue];
@@ -257,6 +277,24 @@ export class Room {
       skipVote: { ...this.skipVote },
       requests: this.requests.map((r) => ({ ...r, votes: [...r.votes] })),
       live: this.live,
+      ...(this.name ? { name: this.name } : {}),
+      ...(this.listed ? { listed: true } : {}),
+      ...(this.home ? { home: true } : {}),
+    };
+  }
+
+  /** Como a sala aparece na lista de salas abertas (ADR 0018). */
+  openInfo(): OpenRoom {
+    const owner = [...this.seats.values()].find((s) => s.member.role === "owner")?.member;
+    return {
+      code: this.code,
+      kind: this.kind,
+      name: this.name || (owner ? `Sala de ${owner.name}` : "Sala sem nome"),
+      home: this.home,
+      ownerName: owner?.name ?? "",
+      ...(owner ? { ownerAvatar: { color: owner.color, species: owner.species, accessory: owner.accessory } } : {}),
+      people: this.connectedCount(),
+      ...(this.playback && !this.playback.paused ? { playing: this.playback.track.title } : this.live ? { playing: "Ao vivo" } : {}),
     };
   }
 
@@ -746,6 +784,16 @@ export class Room {
         const out: Out[] = [];
         for (const s of this.seats.values()) if (s.member.role === "owner") out.push({ to: s.member.id, msg: { type: "link", code: this.code } });
         return { out, disconnect: [] };
+      }
+      case "set-listing": {
+        if (me.role !== "owner") return reject("forbidden");
+        if (typeof action.listed !== "boolean") return reject("invalid");
+        const name = cleanRoomName(action.name);
+        if (name === this.name && action.listed === this.listed) return none;
+        this.name = name;
+        this.listed = action.listed;
+        this.version++;
+        return { out: [this.roomOut()], disconnect: [] };
       }
       default:
         return reject("invalid");

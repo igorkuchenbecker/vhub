@@ -35,6 +35,8 @@ if (hostKey && hostKey.length < 8) {
 const xpFast = process.env.VHUB_XP_RAPIDO === "1";
 // Perfis que duram (ADR 0011): SQLite em app/data/vhub.db, ou no caminho de VHUB_DB. VHUB_DB=off desliga.
 const dbPath = process.env.VHUB_DB?.trim() || fileURLToPath(new URL("../data/vhub.db", import.meta.url));
+// Quartos (ADR 0018): cada perfil salvo abre o próprio quarto, sem a chave de anfitrião.
+const homesOff = process.env.VHUB_QUARTOS === "off";
 const profiles = dbPath === "off" ? undefined : new ProfileStore(dbPath);
 // Salas que sobrevivem ao reinício (ADR 0014), no mesmo arquivo. VHUB_SALAS=off desliga.
 const rooms = dbPath === "off" || process.env.VHUB_SALAS === "off" ? undefined : new RoomStore(dbPath);
@@ -52,10 +54,12 @@ const server = await startServer({
   ...(profiles ? { profiles } : {}),
   ...(rooms ? { rooms } : {}),
   ...(build ? { build } : {}),
+  ...(homesOff ? { disableHomes: true } : {}),
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
 console.log(rooms ? `Salas guardadas no mesmo arquivo: ${server.restored} sala(s) voltaram e esperam as pessoas reconectarem.` : "Salas não são guardadas: reiniciar apaga as salas.");
+if (profiles) console.log(homesOff ? "Quartos desligados (VHUB_QUARTOS=off): só cria sala quem tem a chave de anfitrião." : "Quartos ligados: cada perfil salvo pode abrir o próprio quarto (VHUB_QUARTOS=off desliga).");
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala viram 10 s.");
 if (isPublic) {

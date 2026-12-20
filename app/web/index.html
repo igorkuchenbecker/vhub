@@ -23,13 +23,21 @@
         <button id="create-live" class="primary alt">Criar sala de live</button>
       </div>
       <p id="home-error" class="bad" role="alert"></p>
+      <div class="row" id="home-row" hidden>
+        <button id="my-home" class="primary gold" data-icon="home"><span>Meu quarto</span></button>
+      </div>
+      <section id="open-rooms" class="open-rooms" aria-labelledby="open-rooms-title" hidden>
+        <h2 id="open-rooms-title">Salas abertas</h2>
+        <ul id="open-rooms-list" class="open-rooms-list plain"></ul>
+        <p id="open-rooms-empty" class="muted small">Nenhuma sala aberta agora. Abra o seu quarto e marque "Mostrar na lista".</p>
+      </section>
       <form id="invite-form" class="row">
         <label class="grow">Recebeu um convite? Cole o link ou o código
           <input id="invite-input" autocomplete="off" spellcheck="false" required>
         </label>
         <button type="submit">Entrar</button>
       </form>
-      <p class="muted small">Protótipo. As salas ficam só na memória do servidor e somem quando ficam vazias.</p>
+      <p class="muted small">Protótipo. As salas somem quando ficam vazias; o seu quarto volta sempre no mesmo link.</p>
     </section>
   </main>
 
@@ -71,6 +79,7 @@
   <div id="app" class="app" hidden>
     <header class="topbar">
       <a class="logo" href="/" aria-label="vhub, início">vhub</a>
+      <span id="room-name" class="room-name" hidden></span>
       <div class="now">
         <span class="label" id="now-label">Tocando agora</span>
         <span id="now-title">Nada tocando</span>
@@ -226,6 +235,15 @@
             <p>Código de convite: <code id="invite-code"></code></p>
             <p class="muted small">Só entra quem tem o código (ele vai junto no link). Se ele vazou, troque: o código e o link antigos param de funcionar e quem já está na sala continua.</p>
             <div class="row"><button id="new-link">Trocar código</button></div>
+            <form id="listing-form" class="listing-form">
+              <h3 id="listing-title">Lista de salas abertas</h3>
+              <label class="small">Nome da sala <input id="listing-name" maxlength="40" autocomplete="off"></label>
+              <label class="check-row">
+                <input id="listing-on" type="checkbox">
+                <span>Mostrar na lista de salas abertas (quem vê a lista entra sem convite)</span>
+              </label>
+              <div class="row"><button type="submit">Salvar</button></div>
+            </form>
             <div id="owner-skip-tools" class="owner-skip-settings music-only">
               <h3>Votação para pular</h3>
               <label class="check-row">
