@@ -1,40 +1,46 @@
-// Cenário da sala: a ilustração "pista neon" (web/public/art/pista-neon.webp) é o fundo da sala
-// inteira, atrás do telão. Por cima dela fica só o que precisa estar vivo: poças de luz, quem toca
-// atrás da mesa, a frente da mesa (recorte da mesma imagem, para o DJ ficar atrás dela) e o letreiro.
-// Coordenadas: a pista vai de y=0 a y=440 (DEFAULT_BOUNDS); acima de 0 fica a parede do telão.
-import { DEFAULT_BOUNDS } from "../shared/space.ts";
+// Cenário da sala isométrica (ADR 0016), em pixel art desenhada por código: duas paredes no fundo, piso de
+// ladrilhos quadriculados vistos na diagonal e, no canto de trás, embaixo do telão, o palco do DJ.
+// Por cima do piso ficam as camadas vivas: tapetes, cursor do ladrilho, marcas de destino, a multidão
+// (bichos e móveis, ordenados pela profundidade) e os balões. Arte original do vhub.
+// Coordenadas: as da cena (viewBox do index.html); ladrilho <-> cena em shared/iso.ts.
+import { BOOTH, GRID, ORIGIN, TILE_H, TILE_W, toScreen } from "../shared/iso.ts";
 import { NS } from "./ui.ts";
 
 type Attrs = Record<string, string | number>;
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Attrs = {}, parent?: Element): SVGElementTagNameMap[K] {
+export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Attrs = {}, parent?: Element): SVGElementTagNameMap[K] {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   parent?.append(e);
   return e;
 }
 
-const W = DEFAULT_BOUNDS.width;
-const H = DEFAULT_BOUNDS.height;
-
-/** Área que a cena mostra: a pista e, acima dela, a parede onde fica o telão (ver viewBox no index.html). */
+/** Área que a cena mostra (ver viewBox no index.html): a parede do telão em cima, o piso embaixo. */
 export const SCENE_TOP = -380;
+const SCENE_W = 960;
+const SCENE_H = 440;
+/** Altura das paredes do fundo, em pixels da cena. */
+const WALL_H = 300;
+/** Altura do palco do DJ. */
+const STAGE_H = 14;
 
-/**
- * Onde a ilustração fica na cena. As medidas da arte estão em "pixels de referência" de uma cópia com
- * 2000 px de largura (proporção 16:9). Escala e deslocamento põem o tampo da mesa do DJ em y≈40 e o
- * começo do piso quadriculado perto de FLOOR_TOP (shared/space.ts), onde a pista livre começa.
- */
-const ART = { href: "/art/pista-neon.webp", refW: 2000, refH: 1125, scale: 0.63 };
-const ART_X = W / 2 - (ART.refW / 2) * ART.scale;
-const ART_Y = 40 - 490 * ART.scale;
-const ART_W = ART.refW * ART.scale;
-const ART_H = ART.refH * ART.scale;
-/** Ponto da arte (pixels de referência) em coordenadas da cena. */
-const at = (x: number, y: number): [number, number] => [ART_X + x * ART.scale, ART_Y + y * ART.scale];
-const pts = (list: [number, number][]) => list.map(([x, y]) => at(x, y).map((v) => v.toFixed(1)).join(",")).join(" ");
+/** Canto da grade (linhas entre ladrilhos: 0..cols, 0..rows) na cena. */
+export function corner(gx: number, gy: number): [number, number] {
+  return [ORIGIN.x + ((gx - gy) * TILE_W) / 2, ORIGIN.y + ((gx + gy) * TILE_H) / 2];
+}
+export const pts = (list: [number, number][]) => list.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
-/** Pés de quem toca: atrás da mesa, aparecem cabeça, fones e tronco. */
-export const DJ_SPOT = { x: W / 2, y: 70, scale: 1.25 };
+/** Losango do ladrilho (x, y), levantado `lift` pixels. */
+export function tilePoints(x: number, y: number, lift = 0, inset = 0): string {
+  const c = (gx: number, gy: number): [number, number] => {
+    const [sx, sy] = corner(gx, gy);
+    return [sx, sy - lift];
+  };
+  return pts([c(x + inset, y + inset), c(x + 1 - inset, y + inset), c(x + 1 - inset, y + 1 - inset), c(x + inset, y + 1 - inset)]);
+}
+
+/** Pés de quem toca: em cima do palco, atrás da mesa. */
+const djCenter = toScreen(BOOTH.x + 0.85, BOOTH.y + 0.85);
+export const DJ_SPOT = { x: djCenter.x, y: djCenter.y - STAGE_H, scale: 1.15 };
 
 function gradient(defs: Element, id: string, stops: [number, string, number?][], attrs: Attrs = {}, kind: "linearGradient" | "radialGradient" = "linearGradient"): void {
   const g = el(kind, { id, ...attrs }, defs);
@@ -43,60 +49,157 @@ function gradient(defs: Element, id: string, stops: [number, string, number?][],
 
 function defs(svg: SVGSVGElement): void {
   const d = el("defs", {}, svg);
-  gradient(d, "g-vignette", [[0.6, "#000", 0], [1, "#000", 0.45]], { cx: "50%", cy: "60%", r: "75%" }, "radialGradient");
-  gradient(d, "g-pool", [[0, "#ff4fd8", 0.3], [1, "#ff4fd8", 0]], { cx: "50%", cy: "50%", r: "50%" }, "radialGradient");
-  gradient(d, "g-pool-cyan", [[0, "#3cf2ff", 0.26], [1, "#3cf2ff", 0]], { cx: "50%", cy: "50%", r: "50%" }, "radialGradient");
-  // Bordas da arte somem aos poucos no fundo da moldura: em telas largas ou altas não aparece um corte seco.
-  gradient(d, "g-fade-y", [[0, "#fff", 0], [0.1, "#fff", 1]], { x1: 0, y1: 0, x2: 0, y2: 1 });
-  gradient(d, "g-fade-x", [[0, "#fff", 0], [0.06, "#fff", 1], [0.94, "#fff", 1], [1, "#fff", 0]], { x1: 0, y1: 0, x2: 1, y2: 0 });
-  const fy = el("mask", { id: "m-art-y", maskContentUnits: "objectBoundingBox" }, d);
-  el("rect", { width: 1, height: 1, fill: "url(#g-fade-y)" }, fy);
-  const fx = el("mask", { id: "m-art-x", maskContentUnits: "objectBoundingBox" }, d);
-  el("rect", { width: 1, height: 1, fill: "url(#g-fade-x)" }, fx);
-  // Frente da mesa do DJ (tampo com os toca-discos e painel): desenhada de novo por cima de quem toca.
-  const desk = el("clipPath", { id: "c-desk" }, d);
-  el("polygon", { points: pts([[778, 506], [1224, 506], [1224, 512], [1218, 620], [784, 620], [778, 512]]) }, desk);
+  gradient(d, "g-vignette", [[0.55, "#000", 0], [1, "#000", 0.5]], { cx: "50%", cy: "62%", r: "75%" }, "radialGradient");
+  gradient(d, "g-void", [[0, "#0d0b24"], [1, "#05040f"]], { x1: 0, y1: 0, x2: 0, y2: 1 });
+  gradient(d, "g-spot", [[0, "#ff4fd8", 0.35], [1, "#ff4fd8", 0]], { cx: "50%", cy: "50%", r: "50%" }, "radialGradient");
+  gradient(d, "g-spot-cyan", [[0, "#3cf2ff", 0.3], [1, "#3cf2ff", 0]], { cx: "50%", cy: "50%", r: "50%" }, "radialGradient");
+  gradient(d, "g-glow-warm", [[0, "#ffb347", 0.45], [1, "#ffb347", 0]], { cx: "50%", cy: "50%", r: "50%" }, "radialGradient");
   const glow = el("filter", { id: "f-glow", x: "-50%", y: "-50%", width: "200%", height: "200%" }, d);
-  el("feGaussianBlur", { in: "SourceGraphic", stdDeviation: 3, result: "b" }, glow);
+  el("feGaussianBlur", { in: "SourceGraphic", stdDeviation: 2.5, result: "b" }, glow);
   const merge = el("feMerge", {}, glow);
   el("feMergeNode", { in: "b" }, merge);
   el("feMergeNode", { in: "SourceGraphic" }, merge);
 }
 
-function artImage(parent: Element, attrs: Attrs = {}): SVGImageElement {
-  return el("image", { href: ART.href, x: ART_X, y: ART_Y, width: ART_W, height: ART_H, preserveAspectRatio: "none", ...attrs }, parent);
-}
-
+/** Fundo fora da sala: noite com pontinhos de luz (pixels quadrados). */
 function backdrop(svg: SVGSVGElement): void {
-  const g = el("g", { id: "backdrop", mask: "url(#m-art-y)" }, svg);
-  artImage(g, { id: "art", mask: "url(#m-art-x)", "aria-hidden": "true" });
-  // Poças de luz que respiram no piso: o único movimento do cenário (a arte é estática).
-  const floor = el("g", { id: "floor", "pointer-events": "none" }, svg);
-  el("ellipse", { cx: 250, cy: 320, rx: 230, ry: 80, fill: "url(#g-pool)", class: "pool" }, floor);
-  el("ellipse", { cx: 720, cy: 280, rx: 230, ry: 80, fill: "url(#g-pool-cyan)", class: "pool alt" }, floor);
+  const g = el("g", { id: "backdrop", "aria-hidden": "true" }, svg);
+  el("rect", { x: -1520, y: SCENE_TOP, width: SCENE_W + 3040, height: SCENE_H - SCENE_TOP, fill: "url(#g-void)" }, g);
+  const stars = el("g", { fill: "#6b5cff", "shape-rendering": "crispEdges" }, g);
+  // Posições fixas (pseudoaleatórias), para a cena ser igual em todo carregamento.
+  for (let i = 0; i < 70; i++) {
+    const x = ((i * 397) % 1900) - 470;
+    const y = SCENE_TOP + ((i * 211) % 800);
+    el("rect", { x, y, width: i % 7 === 0 ? 4 : 2, height: i % 7 === 0 ? 4 : 2, opacity: 0.25 + (i % 5) * 0.12, class: i % 9 === 0 ? "twinkle" : "" }, stars);
+  }
 }
 
+/** Paredes do fundo: painéis verticais em pixel art, faixa neon no rodapé e no alto. */
+function walls(svg: SVGSVGElement): void {
+  const g = el("g", { id: "walls", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg);
+  const [tx, ty] = corner(0, 0);
+  const [lx, ly] = corner(0, GRID.rows);
+  const [rx, ry] = corner(GRID.cols, 0);
+  // Parede esquerda (ao longo de y) e direita (ao longo de x), com espessura no topo.
+  el("polygon", { points: pts([[lx, ly], [tx, ty], [tx, ty - WALL_H], [lx, ly - WALL_H]]), fill: "#2a2368" }, g);
+  el("polygon", { points: pts([[tx, ty], [rx, ry], [rx, ry - WALL_H], [tx, ty - WALL_H]]), fill: "#352c80" }, g);
+  // Painéis: uma faixa mais escura a cada ladrilho, para dar ritmo de pixel art.
+  for (let i = 0; i < GRID.rows; i++) {
+    const [ax, ay] = corner(0, i + 0.08);
+    const [bx, by] = corner(0, i + 0.92);
+    el("polygon", { points: pts([[ax, ay - 18], [bx, by - 18], [bx, by - WALL_H + 30], [ax, ay - WALL_H + 30]]), fill: i % 2 ? "#251f5c" : "#2e2770" }, g);
+  }
+  for (let i = 0; i < GRID.cols; i++) {
+    const [ax, ay] = corner(i + 0.08, 0);
+    const [bx, by] = corner(i + 0.92, 0);
+    el("polygon", { points: pts([[ax, ay - 18], [bx, by - 18], [bx, by - WALL_H + 30], [ax, ay - WALL_H + 30]]), fill: i % 2 ? "#30287a" : "#3a318c" }, g);
+  }
+  // Rodapé neon e friso no alto (rosa à esquerda, ciano à direita).
+  const band = (a: [number, number], b: [number, number], lift: number, h: number, fill: string, cls = "") =>
+    el("polygon", { points: pts([[a[0], a[1] - lift], [b[0], b[1] - lift], [b[0], b[1] - lift - h], [a[0], a[1] - lift - h]]), fill, class: cls }, g);
+  band([lx, ly], [tx, ty], 0, 8, "#ff4fd8", "neon-trim");
+  band([tx, ty], [rx, ry], 0, 8, "#3cf2ff", "neon-trim alt");
+  band([lx, ly], [tx, ty], WALL_H - 22, 6, "#ff4fd8", "neon-trim");
+  band([tx, ty], [rx, ry], WALL_H - 22, 6, "#3cf2ff", "neon-trim alt");
+  // Espessura da parede no alto e na quina de trás.
+  el("polygon", { points: pts([[lx - 10, ly - WALL_H + 5], [tx, ty - WALL_H - 5], [tx, ty - WALL_H], [lx, ly - WALL_H]]), fill: "#4a3fb0" }, g);
+  el("polygon", { points: pts([[tx, ty - WALL_H - 5], [rx + 10, ry - WALL_H + 5], [rx, ry - WALL_H], [tx, ty - WALL_H]]), fill: "#5a4fc4" }, g);
+  el("rect", { x: lx - 10, y: ly - WALL_H + 5, width: 10, height: WALL_H - 5, fill: "#1b1648" }, g);
+  el("rect", { x: rx, y: ry - WALL_H + 5, width: 10, height: WALL_H - 5, fill: "#241d5e" }, g);
+}
+
+/** Piso: ladrilhos em xadrez, com uma pista de dança no meio que acende quando a música toca. */
+function floor(svg: SVGSVGElement): void {
+  const g = el("g", { id: "floor", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg);
+  const [lx, ly] = corner(0, GRID.rows);
+  const [rx, ry] = corner(GRID.cols, 0);
+  const [bx, by] = corner(GRID.cols, GRID.rows);
+  // Espessura do piso (a sala "flutua" na noite).
+  el("polygon", { points: pts([[lx, ly], [bx, by], [bx, by + 12], [lx, ly + 12]]), fill: "#1c1740" }, g);
+  el("polygon", { points: pts([[bx, by], [rx, ry], [rx, ry + 12], [bx, by + 12]]), fill: "#141032" }, g);
+  for (let y = 0; y < GRID.rows; y++) {
+    for (let x = 0; x < GRID.cols; x++) {
+      const dance = x >= 5 && x <= 8 && y >= 5 && y <= 8;
+      const odd = (x + y) % 2 === 1;
+      const fill = dance ? (odd ? "#3b2a7a" : "#2c2063") : odd ? "#4b3f8f" : "#43387f";
+      el("polygon", { points: tilePoints(x, y), fill, stroke: "#2a2160", "stroke-width": 1 }, g);
+      if (dance) {
+        // Luz do ladrilho: cada um com seu atraso, para a pista piscar em ondas.
+        const delay = ((x * 7 + y * 13) % 10) * 0.17;
+        el("polygon", { points: tilePoints(x, y, 0, 0.12), fill: ["#ff4fd8", "#3cf2ff", "#4ef0a0", "#ffd36b"][(x * 3 + y) % 4]!, class: "dance-tile", style: `animation-delay: -${delay.toFixed(2)}s` }, g);
+      }
+    }
+  }
+  // Brilho de pixel na borda da frente de cada ladrilho do contorno.
+  el("polyline", { points: pts([[lx, ly], [bx, by], [rx, ry]]), fill: "none", stroke: "#7d6fe0", "stroke-width": 2 }, g);
+  // Holofotes que passeiam pelo piso.
+  const lights = el("g", { id: "spots", "pointer-events": "none" }, svg);
+  const a = toScreen(3.5, 8.5);
+  const b = toScreen(8.5, 3.5);
+  el("ellipse", { cx: a.x, cy: a.y, rx: 150, ry: 75, fill: "url(#g-spot)", class: "pool" }, lights);
+  el("ellipse", { cx: b.x, cy: b.y, rx: 150, ry: 75, fill: "url(#g-spot-cyan)", class: "pool alt" }, lights);
+}
+
+/** Caixa isométrica sobre os ladrilhos [x0,x1]×[y0,y1], de `lift` até `lift + h` pixels. */
+export function isoBox(
+  parent: Element,
+  x0: number, y0: number, x1: number, y1: number,
+  h: number,
+  colors: { top: string; left: string; right: string; edge?: string },
+  lift = 0,
+  attrs: Attrs = {},
+): SVGGElement {
+  const g = el("g", attrs, parent);
+  const c = (gx: number, gy: number, up: number): [number, number] => {
+    const [sx, sy] = corner(gx, gy);
+    return [sx, sy - up];
+  };
+  const edge = colors.edge ?? "#120e2a";
+  el("polygon", { points: pts([c(x0, y1, lift), c(x1, y1, lift), c(x1, y1, lift + h), c(x0, y1, lift + h)]), fill: colors.left, stroke: edge, "stroke-width": 1 }, g);
+  el("polygon", { points: pts([c(x1, y0, lift), c(x1, y1, lift), c(x1, y1, lift + h), c(x1, y0, lift + h)]), fill: colors.right, stroke: edge, "stroke-width": 1 }, g);
+  el("polygon", { points: pts([c(x0, y0, lift + h), c(x1, y0, lift + h), c(x1, y1, lift + h), c(x0, y1, lift + h)]), fill: colors.top, stroke: edge, "stroke-width": 1 }, g);
+  return g;
+}
+
+/** Palco do DJ no canto de trás: degrau, quem toca e, na frente, a mesa com os toca-discos. */
 function booth(svg: SVGSVGElement): void {
-  const g = el("g", { id: "booth" }, svg);
+  const g = el("g", { id: "booth", "shape-rendering": "crispEdges" }, svg);
+  const { x, y, w, h } = BOOTH;
+  isoBox(g, x, y, x + w, y + h, STAGE_H, { top: "#1d1846", left: "#2b2366", right: "#211b52" });
+  // Ladrilhos do palco com luz própria.
+  for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) el("polygon", { points: tilePoints(x + i, y + j, STAGE_H, 0.1), fill: (i + j) % 2 ? "#2a2160" : "#241c55", stroke: "#3cf2ff", "stroke-opacity": 0.25, "stroke-width": 1 }, g);
   el("g", { id: "dj-slot" }, g);
-  artImage(g, { class: "desk-front", "clip-path": "url(#c-desk)", "aria-hidden": "true" });
-  // Letreiro com o nome de quem toca, no painel da frente da mesa.
-  const [lx, ly] = at(1000, 582);
+  // Mesa: caixa na frente do palco, com dois toca-discos em cima e painel neon na frente.
+  const desk = el("g", { class: "dj-desk", "aria-hidden": "true" }, g);
+  const dx0 = x + 1.35, dy0 = y + 1.35, dx1 = x + w - 0.15, dy1 = y + h - 0.15;
+  isoBox(desk, dx0, dy0, dx1, dy1, 26, { top: "#3a3d8a", left: "#1a1640", right: "#141032" }, STAGE_H);
+  for (const [tx, ty] of [[dx0 + 0.35, dy0 + 0.85], [dx0 + 0.85, dy0 + 0.35]] as const) {
+    const [cx, cy] = corner(tx, ty);
+    el("ellipse", { cx, cy: cy - STAGE_H - 26, rx: 13, ry: 6.5, fill: "#0b0920", stroke: "#3cf2ff", "stroke-width": 1.5 }, desk);
+    el("ellipse", { cx, cy: cy - STAGE_H - 26, rx: 3, ry: 1.5, fill: "#ff4fd8", class: "vinyl" }, desk);
+  }
+  // Letreiro com o nome de quem toca, na frente do palco.
+  const [px, py] = corner(x + w, y + h);
   const plate = el("g", { class: "dj-plate" }, g);
-  el("rect", { x: lx - 92, y: ly - 10, width: 184, height: 18, rx: 4, fill: "#0b0920", opacity: 0.88, stroke: "#3cf2ff", "stroke-width": 1.5, filter: "url(#f-glow)" }, plate);
-  const label = el("text", { id: "dj-name", x: lx, y: ly + 3.5, "text-anchor": "middle", class: "dj-label" }, plate);
+  el("rect", { x: px - 80, y: py + 6, width: 160, height: 18, rx: 4, fill: "#0b0920", opacity: 0.9, stroke: "#3cf2ff", "stroke-width": 1.5, filter: "url(#f-glow)" }, plate);
+  const label = el("text", { id: "dj-name", x: px, y: py + 19, "text-anchor": "middle", class: "dj-label" }, plate);
   label.textContent = "";
 }
 
-/** Monta o cenário na ordem: arte de fundo, luzes, cabine; a multidão e os efeitos ficam por cima. */
+/** Monta o cenário na ordem: fundo, paredes, piso, palco; a multidão e os balões ficam por cima. */
 export function buildScene(svg: SVGSVGElement): void {
   svg.replaceChildren();
   svg.setAttribute("shape-rendering", "geometricPrecision");
   defs(svg);
   backdrop(svg);
+  walls(svg);
+  floor(svg);
+  el("g", { id: "rugs" }, svg);
+  el("polygon", { id: "tile-cursor", points: tilePoints(0, 0), class: "tile-cursor", visibility: "hidden", "pointer-events": "none" }, svg);
   booth(svg);
-  el("g", { id: "marks" }, svg);
+  el("g", { id: "marks", "pointer-events": "none" }, svg);
   el("g", { id: "crowd" }, svg);
-  el("rect", { x: -1520, y: SCENE_TOP, width: W + 3040, height: H - SCENE_TOP, fill: "url(#g-vignette)", "pointer-events": "none" }, svg);
+  el("g", { id: "ghost", "pointer-events": "none" }, svg);
+  el("rect", { x: -1520, y: SCENE_TOP, width: SCENE_W + 3040, height: SCENE_H - SCENE_TOP, fill: "url(#g-vignette)", "pointer-events": "none" }, svg);
   el("g", { id: "bubbles", "pointer-events": "none", "aria-hidden": "true" }, svg);
 }

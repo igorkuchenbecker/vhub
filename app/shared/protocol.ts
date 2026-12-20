@@ -1,6 +1,8 @@
 // Contrato entre o navegador e o servidor do vhub. JSON sobre WebSocket.
 // O servidor recusa versões de protocolo diferentes da sua.
 import type { Equipped } from "./cosmetics.ts";
+import type { PlacedFurni, Rot, StoredFurni } from "./furniture.ts";
+import type { Tile } from "./iso.ts";
 import type { XpReason } from "./xp.ts";
 
 export const PROTOCOL_VERSION = 1;
@@ -126,12 +128,21 @@ export interface Member {
   muted: boolean;
   /** Instante (relógio do servidor, ms) em que entrou na sala (mantido na reconexão). */
   joinedAt: number;
-  /** Destino atual; a posição na tela é interpolada a partir de `from`/`t0`. */
+  /**
+   * Destino atual, em ladrilhos da grade isométrica (ADR 0016). A posição na tela sai de `from`, `t0`
+   * e `path` (shared/iso.ts, walkAt); `from` pode ser fracionário (parou no meio de um passo).
+   */
   x: number;
   y: number;
   fromX: number;
   fromY: number;
   t0: number;
+  /** Ladrilhos do caminho depois de `from`, terminando no destino. */
+  path?: Tile[];
+  /** Sentado num móvel (id dele): chegou num ladrilho de assento. Andar para outro lugar levanta. */
+  sitting?: string;
+  /** Etiqueta do perfil salvo (resumo do id, não dá para voltar ao id): diz de quem são os móveis. */
+  tag?: string;
   /** XP desta sessão na sala (ADR 0010); o nível sai de `levelInfo`. */
   xp: number;
   /** Cosméticos da loja equipados (ADR 0012); só itens que a pessoa tem. */
@@ -221,7 +232,12 @@ export type Action =
   | { type: "remove-request"; requestId: string }
   | { type: "react"; emoji: string }
   | { type: "chat"; text: string }
+  /** Andar até o ladrilho (x, y). O servidor acha o caminho; se for um assento, senta. */
   | { type: "move"; x: number; y: number }
+  /** Móveis (ADR 0016): pôr um do inventário na sala, mudar de lugar ou girar, e guardar de volta. */
+  | { type: "place-furni"; itemId: string; x: number; y: number; rot: Rot }
+  | { type: "move-furni"; furniId: string; x: number; y: number; rot: Rot }
+  | { type: "pickup-furni"; furniId: string }
   | { type: "status"; status: Status }
   | { type: "update-profile"; profile: Profile }
   | { type: "set-live"; provider: LiveProvider; channel: string }
@@ -268,13 +284,19 @@ export type ServerMessage =
       code?: string;
       /** Versão do site no servidor (ADR 0014): se mudou desde que a página abriu, o navegador recarrega. */
       build?: string;
+      /** Móveis colocados na sala (ADR 0016). */
+      furni: PlacedFurni[];
     }
   | { type: "pong"; t0: number; ts: number }
   | { type: "room"; room: RoomState }
   | { type: "member-joined"; member: Member }
   | { type: "member-left"; memberId: string }
   | { type: "member"; member: Member }
-  | { type: "moved"; memberId: string; fromX: number; fromY: number; x: number; y: number; t0: number }
+  | { type: "moved"; memberId: string; fromX: number; fromY: number; x: number; y: number; t0: number; path: Tile[]; sitting?: string }
+  /** Os móveis da sala mudaram (alguém pôs, mexeu ou guardou): lista inteira. */
+  | { type: "furni"; furni: PlacedFurni[] }
+  /** Só para a pessoa: os móveis dela (guardados e colocados em salas). */
+  | { type: "inventory"; furni: StoredFurni[] }
   | { type: "chat"; memberId: string; text: string; at: number }
   | { type: "react"; memberId: string; emoji: Reaction }
   /** Só para quem ganhou: quanto, por quê e o total novo. */
