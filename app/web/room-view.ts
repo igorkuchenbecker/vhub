@@ -825,6 +825,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     if (conn.room?.playback?.djId === memberId) [x, y, scale] = [DJ_SPOT.x, DJ_SPOT.y, DJ_SPOT.scale];
     else if (a && conn.members.has(memberId)) {
       const p = toScreen(a.x, a.y);
+      p.y -= tileLift(conn.room?.shape, a.x, a.y); // no palco elevado, o balão sobe junto (ADR 0026)
       [x, y, scale] = [p.x, p.y, CHAR_SCALE];
     } else return;
     const lineH = 14;
