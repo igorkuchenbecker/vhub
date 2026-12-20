@@ -1,4 +1,5 @@
 // Registro das salas em memória. Com um RoomStore (ADR 0014), o servidor grava e remonta as salas daqui.
+import type { RoomShape } from "../shared/iso.ts";
 import { ROOM_KINDS, type RoomKind } from "../shared/protocol.ts";
 import { newSecret, Room, type FurniBank, type LocalTrackInfo, type RoomSnapshot } from "./room.ts";
 
@@ -12,6 +13,8 @@ export interface HomeSpec {
   ownerKey?: string;
   name?: string;
   listed?: boolean;
+  /** Formato do quarto (ADR 0026). */
+  shape?: RoomShape;
 }
 
 export class Registry {
@@ -38,7 +41,7 @@ export class Registry {
     const ownerKey = home?.ownerKey ?? newSecret();
     const code = home?.code && !this.byCode.has(home.code) ? home.code : newSecret(9);
     const room = new Room(
-      { id: home?.roomId ?? newSecret(9), kind: kind as RoomKind, code, ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}), ...(home ? { home: true, name: home.name, listed: home.listed } : {}) },
+      { id: home?.roomId ?? newSecret(9), kind: kind as RoomKind, code, ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}), ...(home ? { home: true, name: home.name, listed: home.listed, ...(home.shape ? { shape: home.shape } : {}) } : {}) },
       now,
     );
     this.rooms.set(room.id, room);

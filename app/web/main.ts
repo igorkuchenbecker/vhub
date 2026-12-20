@@ -1,6 +1,7 @@
 // Entrada do cliente: início (criar sala), escolha de personagem e sala. Rotas: "/" e "/r/CODIGO".
 import { ACCESSORIES, COLORS, SPECIES, type Accessory, type OpenRoom, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
 import { cleanProfile } from "../shared/validate.ts";
+import { ROOM_SHAPES, SHAPE_PT } from "../shared/iso.ts";
 import { hydrateIcons } from "./icons.ts";
 import { COLOR_PT, fatal, miniSvg, SPECIES_PT } from "./ui.ts";
 import { startLivePlayer } from "./live-player.ts";
@@ -43,7 +44,8 @@ async function openHome(): Promise<void> {
     return;
   }
   try {
-    const res = await fetch("/api/home", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(key) });
+    const shape = $<HTMLSelectElement>("home-shape").value;
+    const res = await fetch("/api/home", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...key, shape }) });
     const body = (await res.json()) as { roomId?: string; code?: string; ownerKey?: string; error?: string };
     if (!res.ok || !body.roomId || !body.code || !body.ownerKey) throw new Error(body.error ?? "falha ao abrir o quarto");
     store.setOwnerKey(body.roomId, body.ownerKey);
@@ -54,6 +56,8 @@ async function openHome(): Promise<void> {
   }
 }
 $("my-home").onclick = () => void openHome();
+// Formato do quarto (ADR 0026): vale quando o quarto é criado; depois o dono troca na aba Móveis.
+$("home-shape").replaceChildren(...ROOM_SHAPES.map((s) => new Option(SHAPE_PT[s], s)));
 
 let openRoomsTimer: ReturnType<typeof setInterval> | undefined;
 async function loadOpenRooms(): Promise<void> {

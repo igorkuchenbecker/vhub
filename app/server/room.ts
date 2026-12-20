@@ -26,7 +26,7 @@ import {
   type Track,
 } from "../shared/protocol.ts";
 import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
-import { findPath, GRID, inGrid, walkAt, type Tile } from "../shared/iso.ts";
+import { findPath, GRID, inShape, isShape, walkAt, type RoomShape, type Tile } from "../shared/iso.ts";
 import {
   canHang,
   canPlace,
@@ -157,6 +157,8 @@ export interface RoomSnapshot {
   name?: string;
   listed?: boolean;
   home?: boolean;
+  /** Formato da sala (ADR 0026). Ausente = quadrada. */
+  shape?: RoomShape;
 }
 
 export type JoinResult =
@@ -178,6 +180,8 @@ export interface RoomOptions {
   home?: boolean;
   name?: string;
   listed?: boolean;
+  /** Formato da sala (ADR 0026), escolhido ao criar o quarto. */
+  shape?: RoomShape;
 }
 
 export function newSecret(bytes = 16): string {
@@ -228,6 +232,8 @@ export class Room {
   name = "";
   listed = false;
   readonly home: boolean;
+  /** Formato da sala (ADR 0026); o dono troca com set-shape. */
+  shape: RoomShape = "quadrada";
 
   constructor(opts: RoomOptions, now: number) {
     this.id = opts.id;
@@ -242,6 +248,7 @@ export class Room {
     this.home = opts.home ?? false;
     this.name = cleanRoomName(opts.name);
     this.listed = opts.listed ?? false;
+    if (isShape(opts.shape)) this.shape = opts.shape;
   }
 
   // ---------- guardar e voltar (ADR 0014) ----------
@@ -267,6 +274,7 @@ export class Room {
       name: this.name,
       listed: this.listed,
       home: this.home,
+      ...(this.shape !== "quadrada" ? { shape: this.shape } : {}),
       seats: [...this.seats.values()].map((s) => ({
         member: structuredClone(s.member),
         resumeKey: s.resumeKey,
@@ -285,7 +293,7 @@ export class Room {
    * A faixa continua no mesmo relógio, como se o servidor não tivesse parado.
    */
   static restore(snap: RoomSnapshot, opts: Pick<RoomOptions, "catalog" | "random" | "xpScale" | "bank">, now: number, grace = RESTART_GRACE): Room {
-    const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, home: snap.home === true, name: snap.name, listed: snap.listed === true, ...opts }, now);
+    const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, home: snap.home === true, name: snap.name, listed: snap.listed === true, ...(isShape(snap.shape) ? { shape: snap.shape } : {}), ...opts }, now);
     room.version = snap.version + 1;
     room.playback = snap.playback;
     room.djQueue = [...snap.djQueue];
@@ -335,6 +343,7 @@ export class Room {
       ...(this.name ? { name: this.name } : {}),
       ...(this.listed ? { listed: true } : {}),
       ...(this.home ? { home: true } : {}),
+      ...(this.shape !== "quadrada" ? { shape: this.shape } : {}),
     };
   }
 
@@ -365,8 +374,8 @@ export class Room {
   /** Cabe aqui? Móvel de chão pelo mapa do piso; item de parede pela parede (ADR 0025). */
   private fits(kind: FurniKind, x: number, y: number, rot: Rot, ignoreId?: string): boolean {
     if (!FURNI_BY_KIND.has(kind)) return false;
-    if (placeOf(kind) === "wall") return canHang(this.furni.values(), kind, x, y, rot, ignoreId);
-    return canPlace(floorMap(this.furni.values(), ignoreId), kind, x, y, rot);
+    if (placeOf(kind) === "wall") return canHang(this.furni.values(), kind, x, y, rot, ignoreId, this.shape);
+    return canPlace(floorMap(this.furni.values(), ignoreId, this.shape), kind, x, y, rot);
   }
 
   furniList(): PlacedFurni[] {
@@ -805,7 +814,7 @@ export class Room {
         // Parte de onde a pessoa está agora (pode ser o meio de um passo) e segue o caminho pela grade.
         const at = walkAt({ x: me.fromX, y: me.fromY }, me.path, me, me.t0, now);
         const from = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
-        const map = floorMap(this.furni.values());
+        const map = floorMap(this.furni.values(), undefined, this.shape);
         const busySeats = new Set<number>();
         for (const s of this.seats.values()) if (s.member.id !== memberId && s.member.sitting) busySeats.add(tileKey(s.member.x, s.member.y));
         const path = findPath(from, { x: action.x, y: action.y }, (x, y) => walkable(map, x, y), (x, y) => walkable(map, x, y) && !busySeats.has(tileKey(x, y)));
@@ -829,7 +838,7 @@ export class Room {
         if (!seat.profileId || !me.tag) return reject("forbidden");
         if (this.home && me.role !== "owner") return reject("forbidden"); // no quarto, só o dono decora (ADR 0020)
         const { itemId, x, y, rot } = action;
-        if (typeof itemId !== "string" || itemId.length > 64 || !inGrid(x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
+        if (typeof itemId !== "string" || itemId.length > 64 || !inShape(undefined, x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
         if (this.furni.size >= MAX_FURNI_PER_ROOM || this.furni.has(itemId)) return reject("invalid");
         if ([...this.furni.values()].filter((f) => f.owner === me.tag).length >= MAX_FURNI_PER_OWNER_IN_ROOM) return reject("invalid");
         const kind = this.bank.peek(itemId, seat.profileId);
@@ -856,7 +865,7 @@ export class Room {
         if (!f) return reject("invalid");
         if (f.owner !== me.tag && !isMod) return reject("forbidden");
         const { x, y, rot } = action;
-        if (!inGrid(x, y) || (rot !== 0 && rot !== 1) || isCover(f.kind)) return reject("invalid");
+        if (!inShape(undefined, x, y) || (rot !== 0 && rot !== 1) || isCover(f.kind)) return reject("invalid");
         if (!this.fits(f.kind, x, y, rot, f.id)) return reject("invalid");
         const out: Out[] = [];
         if (f.x !== x || f.y !== y || f.rot !== rot) this.standUp(f.id, out);
@@ -959,6 +968,45 @@ export class Room {
         this.code = newSecret(9);
         const out: Out[] = [];
         for (const s of this.seats.values()) if (s.member.role === "owner") out.push({ to: s.member.id, msg: { type: "link", code: this.code } });
+        return { out, disconnect: [] };
+      }
+      case "set-shape": {
+        // Formato da sala (ADR 0026): só o dono. Móveis que não cabem mais voltam para quem é dono; quem
+        // estava num ladrilho que sumiu vai para um livre.
+        if (me.role !== "owner") return reject("forbidden");
+        if (!isShape(action.shape)) return reject("invalid");
+        if (action.shape === this.shape) return none;
+        this.shape = action.shape;
+        this.version++;
+        const out: Out[] = [this.roomOut()];
+        const evicted = new Set<string>();
+        const kept: PlacedFurni[] = [];
+        for (const f of this.furni.values()) {
+          const fitsNow = placeOf(f.kind) === "wall"
+            ? canHang(kept, f.kind, f.x, f.y, f.rot, undefined, this.shape)
+            : canPlace(floorMap(kept, undefined, this.shape), f.kind, f.x, f.y, f.rot);
+          if (fitsNow) kept.push(f);
+          else evicted.add(f.id);
+        }
+        if (evicted.size) {
+          const owners = new Set<string>();
+          for (const id of evicted) {
+            const f = this.furni.get(id)!;
+            this.furni.delete(id);
+            this.bank?.release(id);
+            this.standUp(id, out);
+            owners.add(f.owner);
+          }
+          out.push(this.furniOut());
+          for (const tag of owners) out.push(...this.inventoryOut(tag));
+        }
+        for (const s of this.seats.values()) {
+          const m = s.member;
+          const wasSitting = m.sitting;
+          const before = `${m.x},${m.y}`;
+          this.settle(m);
+          if (`${m.x},${m.y}` !== before || m.sitting !== wasSitting) out.push(this.memberOut(m));
+        }
         return { out, disconnect: [] };
       }
       case "set-listing": {
@@ -1185,7 +1233,7 @@ export class Room {
 
   /** Ladrilho livre para quem chega: na metade da frente da sala, longe da cabine. */
   private spawnPoint(): Tile {
-    const map = floorMap(this.furni.values());
+    const map = floorMap(this.furni.values(), undefined, this.shape);
     for (let i = 0; i < 40; i++) {
       const x = Math.floor(this.random() * GRID.cols);
       const y = Math.floor(this.random() * GRID.rows);
@@ -1197,9 +1245,9 @@ export class Room {
 
   /** Quem estava fora da grade (sala guardada antes da sala isométrica) ou num lugar ocupado vai para um ladrilho livre. */
   private settle(m: Member): void {
-    const map = floorMap(this.furni.values());
+    const map = floorMap(this.furni.values(), undefined, this.shape);
     const sat = m.sitting ? this.furni.get(m.sitting) : undefined;
-    if (inGrid(m.x, m.y) && walkable(map, m.x, m.y) && (!m.sitting || (sat && map.seats.get(tileKey(m.x, m.y))?.id === sat.id))) {
+    if (inShape(this.shape, m.x, m.y) && walkable(map, m.x, m.y) && (!m.sitting || (sat && map.seats.get(tileKey(m.x, m.y))?.id === sat.id))) {
       if (!sat) delete m.sitting;
     } else {
       const p = this.spawnPoint();

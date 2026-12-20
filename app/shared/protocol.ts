@@ -2,7 +2,7 @@
 // O servidor recusa versões de protocolo diferentes da sua.
 import type { Equipped } from "./cosmetics.ts";
 import type { PlacedFurni, Rot, StoredFurni } from "./furniture.ts";
-import type { Tile } from "./iso.ts";
+import type { RoomShape, Tile } from "./iso.ts";
 import type { XpReason } from "./xp.ts";
 
 export const PROTOCOL_VERSION = 1;
@@ -184,6 +184,8 @@ export interface RoomState {
   listed?: boolean;
   /** Quarto de alguém (sala que pertence a um perfil e volta sempre com o mesmo link). */
   home?: boolean;
+  /** Formato da sala (ADR 0026). Ausente = quadrada. */
+  shape?: RoomShape;
 }
 
 /** Uma sala na lista de salas abertas (GET /api/rooms/open). */
@@ -294,6 +296,7 @@ export type Action =
   | { type: "new-link" }
   /** Só o dono: nome da sala e se ela aparece na lista de salas abertas (ADR 0018). */
   | { type: "set-listing"; listed: boolean; name: string }
+  | { type: "set-shape"; shape: RoomShape }
   // Trocas (ADR 0019): só entre perfis salvos, na mesma sala.
   | { type: "trade-open"; with: string }
   | { type: "trade-offer"; items: string[] }

@@ -177,3 +177,38 @@ export function separate(points: { id: string; x: number; y: number }[], minDist
   }
   return new Map(ps.map((p) => [p.id, { x: p.x, y: p.y }]));
 }
+
+// ---------- Formatos de sala (ADR 0026) ----------
+
+/** Formatos que o dono escolhe ao criar o quarto (e pode trocar depois). */
+export const ROOM_SHAPES = ["quadrada", "l", "palco", "terraco"] as const;
+export type RoomShape = (typeof ROOM_SHAPES)[number];
+export const SHAPE_PT: Record<RoomShape, string> = { quadrada: "Quadrada", l: "Em L", palco: "Com palco elevado", terraco: "Terraço" };
+
+/** Canto da frente à direita que a sala em L não tem. */
+export const L_CUT = { x: 7, y: 6 } as const;
+/** Palco elevado: encostado na parede da direita, longe da cabine; dá para subir e dançar, não para pôr móveis. */
+export const STAGE = { x: 7, y: 0, w: 4, h: 3, lift: 20 } as const;
+
+export const isShape = (v: unknown): v is RoomShape => (ROOM_SHAPES as readonly unknown[]).includes(v);
+
+/** O ladrilho existe neste formato? (Sem formato = quadrada.) */
+export function inShape(shape: RoomShape | undefined, x: number, y: number): boolean {
+  if (!inGrid(x, y)) return false;
+  if (shape === "l" && x >= L_CUT.x && y >= L_CUT.y) return false;
+  return true;
+}
+
+export function onStage(shape: RoomShape | undefined, x: number, y: number): boolean {
+  return shape === "palco" && x >= STAGE.x && y >= STAGE.y && x < STAGE.x + STAGE.w && y < STAGE.y + STAGE.h;
+}
+
+/** Quantos pixels o ladrilho fica acima do chão (o palco elevado sobe; o resto, zero). */
+export function tileLift(shape: RoomShape | undefined, x: number, y: number): number {
+  return onStage(shape, Math.round(x), Math.round(y)) ? STAGE.lift : 0;
+}
+
+/** O terraço não tem paredes, só um parapeito baixo: nada pendurado, sem papel de parede. */
+export function hasWalls(shape: RoomShape | undefined): boolean {
+  return shape !== "terraco";
+}

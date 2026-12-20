@@ -1,6 +1,6 @@
 // Móveis da sala (ADR 0016): comprados na loja com pontos, guardados no perfil e colocados na grade
 // isométrica. Arte original do vhub, desenhada por código em web/furni-art.ts.
-import { BOOTH, GRID, inBooth, inGrid, type Tile } from "./iso.ts";
+import { BOOTH, GRID, hasWalls, inBooth, inShape, onStage, type RoomShape, type Tile } from "./iso.ts";
 
 export const FURNI_KINDS = [
   "pufe", "sofa", "mesinha", "caixa", "lava", "planta", "tapete", "globo",
@@ -123,12 +123,14 @@ export interface FloorMap {
   taken: Set<number>;
   /** Ladrilho com tapete: não cabe outro tapete. */
   rugs: Set<number>;
+  /** Formato da sala (ADR 0026): diz quais ladrilhos existem e onde fica o palco elevado. */
+  shape?: RoomShape;
 }
 
 export const tileKey = (x: number, y: number) => y * GRID.cols + x;
 
-export function floorMap(furni: Iterable<PlacedFurni>, ignoreId?: string): FloorMap {
-  const map: FloorMap = { solid: new Set(), seats: new Map(), taken: new Set(), rugs: new Set() };
+export function floorMap(furni: Iterable<PlacedFurni>, ignoreId?: string, shape?: RoomShape): FloorMap {
+  const map: FloorMap = { solid: new Set(), seats: new Map(), taken: new Set(), rugs: new Set(), ...(shape ? { shape } : {}) };
   for (const f of furni) {
     if (f.id === ignoreId) continue;
     const d = FURNI_BY_KIND.get(f.kind);
@@ -148,7 +150,7 @@ export function floorMap(furni: Iterable<PlacedFurni>, ignoreId?: string): Floor
 
 /** Dá para andar por este ladrilho? (assentos e tapetes sim; cabine e móveis sólidos não.) */
 export function walkable(map: FloorMap, x: number, y: number): boolean {
-  return inGrid(x, y) && !inBooth(x, y) && !map.solid.has(tileKey(x, y));
+  return inShape(map.shape, x, y) && !inBooth(x, y) && !map.solid.has(tileKey(x, y));
 }
 
 /**
@@ -177,9 +179,9 @@ export function wallSpot(slot: WallSlot): { x: number; y: number; rot: Rot } {
 }
 
 /** Cabe este item de parede aqui? Na parede certa, depois do palco e sem encostar em outro. */
-export function canHang(furni: Iterable<PlacedFurni>, kind: FurniKind, x: number, y: number, rot: Rot, ignoreId?: string): boolean {
+export function canHang(furni: Iterable<PlacedFurni>, kind: FurniKind, x: number, y: number, rot: Rot, ignoreId?: string, shape?: RoomShape): boolean {
   const d = FURNI_BY_KIND.get(kind);
-  if (!d || d.place !== "wall" || (rot !== 0 && rot !== 1)) return false;
+  if (!d || d.place !== "wall" || (rot !== 0 && rot !== 1) || !hasWalls(shape)) return false;
   const pos = rot === 0 ? x : y;
   const other = rot === 0 ? y : x;
   const len = rot === 0 ? GRID.cols : GRID.rows;
@@ -207,10 +209,10 @@ export function coversOf(furni: Iterable<PlacedFurni>): { wallpaper?: PlacedFurn
 export function canPlace(map: FloorMap, kind: FurniKind, x: number, y: number, rot: Rot): boolean {
   const d = FURNI_BY_KIND.get(kind);
   if (!d || (rot !== 0 && rot !== 1)) return false;
-  if (d.place === "wallpaper" || d.place === "flooring") return x === 0 && y === 0 && rot === 0;
-  if (d.place === "wall") return true;
+  if (d.place === "wallpaper" || d.place === "flooring") return x === 0 && y === 0 && rot === 0 && (d.place === "flooring" || hasWalls(map.shape));
+  if (d.place === "wall") return hasWalls(map.shape);
   for (const t of footprint({ kind, x, y, rot })) {
-    if (!inGrid(t.x, t.y) || inBooth(t.x, t.y)) return false;
+    if (!inShape(map.shape, t.x, t.y) || inBooth(t.x, t.y) || onStage(map.shape, t.x, t.y)) return false;
     const k = tileKey(t.x, t.y);
     if (d.flat ? map.rugs.has(k) : map.taken.has(k)) return false;
   }

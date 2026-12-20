@@ -63,3 +63,8 @@
 .furni-covers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
 .furni-covers button { min-height: 32px; padding: 2px 10px; }
 @media (prefers-reduced-motion: reduce) { .neon-sign { animation: none !important; } }
+
+/* Formato da sala (ADR 0026): no painel Móveis (dono) e na tela inicial, ao lado de "Meu quarto". */
+.shape-row:not([hidden]) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.shape-row select, .home-shape select { min-height: 36px; padding: 4px 8px; }
+.home-shape { display: inline-flex; align-items: center; gap: 8px; }

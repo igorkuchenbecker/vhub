@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../shared/protocol.ts";
 import type { XpSnapshot } from "./xp.ts";
 import { COSMETIC_BY_ID } from "../shared/cosmetics.ts";
+import { isShape, type RoomShape } from "../shared/iso.ts";
 import { FURNI_BY_KIND, furniId, MAX_FURNI_OWNED, type FurniKind, type StoredFurni } from "../shared/furniture.ts";
 import type { FurniBank } from "./room.ts";
 import { levelInfo, type XpReason } from "../shared/xp.ts";
@@ -24,6 +25,8 @@ export interface Home {
   ownerKey: string;
   name: string;
   listed: boolean;
+  /** Formato do quarto (ADR 0026). */
+  shape: RoomShape;
 }
 
 export interface StoredProfile {
@@ -145,6 +148,9 @@ export class ProfileStore implements FurniBank {
       CREATE INDEX IF NOT EXISTS furni_items_profile ON furni_items (profile_id);
       CREATE INDEX IF NOT EXISTS furni_items_room ON furni_items (room_id);
     `);
+    // Formato do quarto (ADR 0026). Quartos de antes ficam quadrados.
+    const homeCols = new Set((this.db.prepare("PRAGMA table_info(homes)").all() as { name: string }[]).map((c) => c.name));
+    if (!homeCols.has("shape")) this.db.exec("ALTER TABLE homes ADD COLUMN shape TEXT NOT NULL DEFAULT 'quadrada'");
   }
 
   // ---------- móveis (ADR 0016) ----------
@@ -190,21 +196,23 @@ export class ProfileStore implements FurniBank {
 
   /** Quarto do perfil (ADR 0018): mesmo id, link e chave de dono sempre que ele voltar. */
   getHome(id: string): Home | null {
-    const row = this.db.prepare("SELECT room_id, code, owner_key, name, listed FROM homes WHERE profile_id = ?").get(id) as
-      | { room_id: string; code: string; owner_key: string; name: string; listed: number }
+    const row = this.db.prepare("SELECT room_id, code, owner_key, name, listed, shape FROM homes WHERE profile_id = ?").get(id) as
+      | { room_id: string; code: string; owner_key: string; name: string; listed: number; shape: string }
       | undefined;
-    return row ? { roomId: row.room_id, code: row.code, ownerKey: row.owner_key, name: row.name, listed: Number(row.listed) === 1 } : null;
+    return row
+      ? { roomId: row.room_id, code: row.code, ownerKey: row.owner_key, name: row.name, listed: Number(row.listed) === 1, shape: isShape(row.shape) ? row.shape : "quadrada" }
+      : null;
   }
 
   saveHome(id: string, home: Home): void {
     this.db
-      .prepare("INSERT INTO homes (profile_id, room_id, code, owner_key, name, listed) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET room_id = excluded.room_id, code = excluded.code, owner_key = excluded.owner_key, name = excluded.name, listed = excluded.listed")
-      .run(id, home.roomId, home.code, home.ownerKey, home.name, home.listed ? 1 : 0);
+      .prepare("INSERT INTO homes (profile_id, room_id, code, owner_key, name, listed, shape) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET room_id = excluded.room_id, code = excluded.code, owner_key = excluded.owner_key, name = excluded.name, listed = excluded.listed, shape = excluded.shape")
+      .run(id, home.roomId, home.code, home.ownerKey, home.name, home.listed ? 1 : 0, home.shape);
   }
 
   /** O dono mudou o nome, a lista ou o código do quarto dentro da sala. */
-  updateHomeByRoom(roomId: string, change: { code: string; name: string; listed: boolean }): void {
-    this.db.prepare("UPDATE homes SET code = ?, name = ?, listed = ? WHERE room_id = ?").run(change.code, change.name, change.listed ? 1 : 0, roomId);
+  updateHomeByRoom(roomId: string, change: { code: string; name: string; listed: boolean; shape: RoomShape }): void {
+    this.db.prepare("UPDATE homes SET code = ?, name = ?, listed = ?, shape = ? WHERE room_id = ?").run(change.code, change.name, change.listed ? 1 : 0, change.shape, roomId);
   }
 
   /** Anota um ganho de XP para o ranking da semana. Apaga o que passou de 15 dias. */
