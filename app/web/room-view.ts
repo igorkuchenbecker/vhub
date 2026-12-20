@@ -19,6 +19,7 @@ import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type
 import { FURNI_BY_KIND, furniDepth, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
 import { createCharacter, setView } from "./characters.ts";
 import { mountCamera } from "./camera.ts";
+import { playJoin, playWoot, setSoundsOn, soundsOn } from "./sounds.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
@@ -35,7 +36,7 @@ import { drawFurni } from "./furni-art.ts";
 import { mountFurniEditor } from "./furni-editor.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
-import { wrapBubble } from "./speech.ts";
+import { bubbleArt, wrapBubble } from "./speech.ts";
 import { store } from "./store.ts";
 import { levelInfo, XP_RULES, type XpReason } from "../shared/xp.ts";
 import { avatarSvg, button, fatal, NS, REJECT_PT, SPECIES_PT } from "./ui.ts";
@@ -766,6 +767,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const before = prevVotes;
     prevVotes = v;
     if (!before) return;
+    if (v.woot.some((id) => !before.woot.includes(id))) playWoot(); // som curtinho (ADR 0023)
     for (const id of v.woot) {
       if (before.woot.includes(id)) continue;
       reactBody(id, "woot");
@@ -786,40 +788,30 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const lines = wrapBubble(text);
     if (!lines.length) return;
     const lineH = 14;
-    const width = Math.max(34, Math.max(...lines.map((l) => [...l].length)) * 6.4 + 18);
-    const height = lines.length * lineH + 10;
+    // Balão em pixel art (ADR 0023); o tamanho é arredondado para pixels inteiros da arte.
+    const art = bubbleArt(
+      Math.max(34, Math.max(...lines.map((l) => [...l].length)) * 6.8 + 18),
+      lines.length * lineH + 10,
+      BUBBLE_LIFT,
+      memberId === conn.memberId,
+    );
+    const { width, height, box } = art;
     const node = document.createElementNS(NS, "g") as SVGGElement;
     node.setAttribute("class", memberId === conn.memberId ? "speech me" : "speech");
     const pop = document.createElementNS(NS, "g");
     node.append(pop);
-    const box = document.createElementNS(NS, "g") as SVGGElement;
-    const rect = document.createElementNS(NS, "rect");
-    rect.setAttribute("class", "speech-box");
-    rect.setAttribute("x", String(-width / 2));
-    rect.setAttribute("y", String(-BUBBLE_LIFT - height));
-    rect.setAttribute("width", String(width));
-    rect.setAttribute("height", String(height));
-    rect.setAttribute("rx", "9");
-    box.append(rect);
     const t = document.createElementNS(NS, "text");
     t.setAttribute("class", "speech-text");
     t.setAttribute("text-anchor", "middle");
     lines.forEach((line, i) => {
       const span = document.createElementNS(NS, "tspan");
       span.setAttribute("x", "0");
-      span.setAttribute("y", String(-BUBBLE_LIFT - height + 17 + i * lineH));
+      span.setAttribute("y", String(-BUBBLE_LIFT - height + 16 + i * lineH));
       span.textContent = line; // sempre texto, nunca HTML
       t.append(span);
     });
     box.append(t);
-    // Ponta apontando para a cabeça; desenhada por cima da borda do balão para emendar.
-    const tail = document.createElementNS(NS, "path");
-    tail.setAttribute("class", "speech-box");
-    tail.setAttribute("d", `M -6 ${-BUBBLE_LIFT - 1} L 0 ${-BUBBLE_LIFT + 8} L 6 ${-BUBBLE_LIFT - 1}`);
-    const cover = document.createElementNS(NS, "path");
-    cover.setAttribute("d", `M -5 ${-BUBBLE_LIFT - 2.2} h 10 v 2.4 h -10 Z`);
-    cover.setAttribute("fill", "#fbf8ff");
-    pop.append(box, tail, cover);
+    pop.append(box, art.tail);
     $<SVGGElement>("bubbles").append(node); // o mais recente fica por cima
     // Tempo de leitura: mais texto, mais tempo (entre 4 e 9 segundos).
     const ms = Math.min(9000, Math.max(4000, 2500 + [...text].length * 70));
@@ -884,11 +876,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         prevVotes = msg.room.votes;
         for (const m of msg.members) lastLikes.set(m.id, m.likes ?? 0);
         systemLine(kind === "live" ? "Você entrou na sala de live." : "Você entrou na sala de música.");
+        playJoin();
         if (conn.role === "owner") systemLine("Você é o dono desta sala. Só entra quem tem o código de convite: copie o link e mande para quem você chamar.");
         break;
       case "member-joined":
         lastLikes.set(msg.member.id, msg.member.likes ?? 0);
         systemLine(`${msg.member.name} chegou`);
+        playJoin();
         break;
       case "member-left":
         systemLine("Alguém saiu da sala");
@@ -1060,6 +1054,16 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return inGrid(t.x, t.y) ? t : null;
   }
 
+  const sfx = $<HTMLButtonElement>("sfx");
+  const showSfx = () => {
+    sfx.setAttribute("aria-pressed", String(soundsOn()));
+    sfx.textContent = soundsOn() ? "🔔" : "🔕";
+  };
+  sfx.onclick = () => {
+    setSoundsOn(!soundsOn());
+    showSfx();
+  };
+  showSfx();
   const camera = mountCamera(sceneSvg, { zoomIn: $("cam-in"), zoomOut: $("cam-out"), reset: $("cam-reset") });
   const scene = sceneSvg;
   const cursor = $<SVGPolygonElement>("tile-cursor");
