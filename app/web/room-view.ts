@@ -18,6 +18,7 @@ import {
 import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type Tile } from "../shared/iso.ts";
 import { FURNI_BY_KIND, furniDepth, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
 import { createCharacter, setView } from "./characters.ts";
+import { mountCamera } from "./camera.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
@@ -988,6 +989,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const sp = toScreen(a.x, a.y);
       const tr = `translate(${sp.x.toFixed(1)} ${(sp.y + (seat ? SIT_DROP : 0)).toFixed(1)}) scale(${CHAR_SCALE})`;
       if (a.node.getAttribute("transform") !== tr) a.node.setAttribute("transform", tr);
+      if (r.id === conn.memberId) camera.follow(sp.x, sp.y - 30); // com zoom, a câmera acompanha você
       const depth = seat ? furniDepth(seat) + 0.1 : a.x + a.y + 0.05;
       if (Math.abs(depth - a.depth) > 0.01) {
         a.depth = depth;
@@ -1058,6 +1060,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return inGrid(t.x, t.y) ? t : null;
   }
 
+  const camera = mountCamera(sceneSvg, { zoomIn: $("cam-in"), zoomOut: $("cam-out"), reset: $("cam-reset") });
   const scene = sceneSvg;
   const cursor = $<SVGPolygonElement>("tile-cursor");
   scene.addEventListener("pointermove", (ev) => {
