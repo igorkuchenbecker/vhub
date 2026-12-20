@@ -815,6 +815,7 @@ export class Room {
       case "place-furni": {
         if (!this.bank) return reject("unavailable");
         if (!seat.profileId || !me.tag) return reject("forbidden");
+        if (this.home && me.role !== "owner") return reject("forbidden"); // no quarto, só o dono decora (ADR 0020)
         const { itemId, x, y, rot } = action;
         if (typeof itemId !== "string" || itemId.length > 64 || !inGrid(x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
         if (this.furni.size >= MAX_FURNI_PER_ROOM || this.furni.has(itemId)) return reject("invalid");

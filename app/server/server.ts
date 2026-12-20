@@ -26,7 +26,7 @@ import type { ProfileStore } from "./profiles.ts";
 import type { RoomStore } from "./room-store.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
-import { isTradeAction, TradeDesk, type TradeDone } from "./trades.ts";
+import { isFurniItem, isTradeAction, TradeDesk, type TradeDone } from "./trades.ts";
 import { sameSecret, type LocalTrackInfo, type Out, type Room } from "./room.ts";
 
 export interface ServerOptions {
@@ -156,6 +156,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         profileOf: (m) => seatProfile.get(`${room.id}/${m}`) ?? null,
         isConnected: (m) => room.isConnected(m),
         owned: (pid) => store.owned(pid),
+        storedFurni: (pid) => new Map(store.list(pid).filter((f) => f.roomId === null).map((f) => [f.id, f.kind])),
         commit: (a, ia, b, ib) => store.trade(a, ia, b, ib),
       });
       desks.set(room.id, desk);
@@ -167,6 +168,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     const out: Out[] = [];
     for (const [from, to, items] of [[done.a, done.b, done.itemsA], [done.b, done.a, done.itemsB]] as const) {
       for (const item of items) {
+        if (isFurniItem(item)) continue; // móvel: só muda o dono no banco
         out.push(...room.removeOwned(from, item));
         room.addOwned(to, item);
       }
@@ -175,6 +177,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const pid = seatProfile.get(`${room.id}/${id}`);
       const m = room.member(id);
       if (pid && m) opts.profiles!.saveProfile(pid, m, now());
+      if (pid) out.push({ to: id, msg: { type: "inventory", furni: opts.profiles!.list(pid) } });
     }
     return out;
   }
