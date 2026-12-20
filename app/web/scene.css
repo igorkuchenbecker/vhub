@@ -1,0 +1,56 @@
+/* Pista que reage à música (ADR 0024). #scene[data-energy] vem de web/dance-floor.ts:
+   0 nada tocando, 1 tocando, 2 alguém curtiu, 3 metade ou mais curtiu. --beat-delay põe todo mundo na
+   mesma batida (compasso de 500 ms, contado do início da faixa no relógio do servidor). */
+#scene { --beat: 500ms; --beat-delay: 0ms; }
+.dance-tile { opacity: 0; }
+#scene[data-energy="0"] .dance-tile:is([data-ring="0"], [data-ring="1"]) { opacity: .1; }
+
+/* Ladrilhos em xadrez: metade acende numa batida, a outra metade na seguinte. */
+@keyframes dance-beat { 0% { opacity: .55; } 50% { opacity: .06; } }
+@keyframes dance-beat-hot { 0% { opacity: .8; } 50% { opacity: .14; } }
+#scene[data-energy="1"] .dance-tile:is([data-ring="0"], [data-ring="1"]),
+#scene[data-energy="2"] .dance-tile:is([data-ring="0"], [data-ring="1"], [data-ring="2"], [data-ring="3"]) {
+  animation: dance-beat calc(var(--beat) * 4) steps(1, end) infinite;
+  animation-delay: var(--beat-delay);
+}
+#scene[data-energy="2"] .dance-tile { animation-duration: calc(var(--beat) * 2); }
+#scene[data-energy="3"] .dance-tile {
+  animation: dance-beat-hot calc(var(--beat) * 2) steps(1, end) infinite;
+  animation-delay: var(--beat-delay);
+}
+#scene[data-energy="1"] .dance-tile.odd { animation-delay: calc(var(--beat-delay) - var(--beat) * 2); }
+#scene:is([data-energy="2"], [data-energy="3"]) .dance-tile.odd { animation-delay: calc(var(--beat-delay) - var(--beat)); }
+
+/* Globo pendurado em cima da pista: as facetas trocam a cada batida e os feixes giram pelo chão. */
+.disco-ball .facets-b { opacity: 0; }
+@keyframes facet-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes facet-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+#scene:not([data-energy="0"]) .disco-ball .facets-a { animation: facet-a calc(var(--beat) * 2) steps(1, end) infinite; animation-delay: var(--beat-delay); }
+#scene:not([data-energy="0"]) .disco-ball .facets-b { animation: facet-b calc(var(--beat) * 2) steps(1, end) infinite; animation-delay: var(--beat-delay); }
+#beams { opacity: 0; transition: opacity .6s; }
+#beams .beam { opacity: .5; }
+#scene[data-energy="1"] #beams { opacity: .35; }
+#scene[data-energy="2"] #beams { opacity: .6; }
+#scene[data-energy="3"] #beams { opacity: .9; }
+@keyframes beam-spin { to { transform: rotate(360deg); } }
+#scene:not([data-energy="0"]) .beam-spin { animation: beam-spin 9s linear infinite; }
+#scene[data-energy="3"] .beam-spin { animation-duration: 4.5s; }
+
+/* "Curti!": as caixas de som e o brilho do globo piscam por um instante. */
+.furni-caixa .led { opacity: .25; }
+#scene:not([data-energy="0"]) .furni-caixa .led { animation: led-beat var(--beat) steps(1, end) infinite; animation-delay: var(--beat-delay); }
+#scene:not([data-energy="0"]) .furni-caixa .led.alt { animation-delay: calc(var(--beat-delay) - var(--beat) / 2); }
+@keyframes led-beat { 0% { opacity: 1; } 50% { opacity: .25; } }
+#scene.woot-flash .furni-caixa .led { animation: led-flash 150ms steps(1, end) 8; }
+@keyframes led-flash { 0% { opacity: 1; fill: #ffffff; } 50% { opacity: .2; } }
+#scene.woot-flash .furni-caixa .cone { stroke: #ff4fd8; }
+#scene.woot-flash .disco-glint { animation: led-flash 150ms steps(1, end) 8; }
+/* Globo da loja: as facetas brilham em turnos no ritmo. */
+#scene:not([data-energy="0"]) .furni-globo .sparkle { animation: led-beat calc(var(--beat) / 2) steps(1, end) infinite; animation-delay: var(--beat-delay); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dance-tile, .disco-ball g, .beam-spin, .furni-caixa .led, .disco-glint, .furni-globo .sparkle { animation: none !important; }
+  #scene[data-energy="1"] .dance-tile:is([data-ring="0"], [data-ring="1"]) { opacity: .3; }
+  #scene[data-energy="2"] .dance-tile:is([data-ring="0"], [data-ring="1"], [data-ring="2"], [data-ring="3"]) { opacity: .35; }
+  #scene[data-energy="3"] .dance-tile { opacity: .45; }
+}
