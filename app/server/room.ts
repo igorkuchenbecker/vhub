@@ -4,6 +4,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   DEFAULT_SKIP_VOTE,
   MAX_PAUSE_MS,
+  GESTURES,
   REACTIONS,
   ROOM_DJ,
   SKIP_VOTE_DELAY_MS,
@@ -140,7 +141,7 @@ export function sameSecret(given: unknown, expected: string): boolean {
 
 /** Ações que contam como "fez algo na sala" para o XP de tempo. */
 const ACTIVE_ACTIONS: ReadonlySet<string> = new Set([
-  "chat", "react", "move", "vote", "vote-skip", "vote-request", "request-track", "join-djs", "append-track", "append-tracks",
+  "chat", "react", "gesture", "move", "vote", "vote-skip", "vote-request", "request-track", "join-djs", "append-track", "append-tracks",
 ]);
 
 export class Room {
@@ -446,7 +447,7 @@ export class Room {
 
     const limit: LimitKind =
       action.type === "chat" ? "chat"
-      : action.type === "react" ? "react"
+      : action.type === "react" || action.type === "gesture" ? "react"
       : action.type === "move" ? "move"
       : action.type === "update-profile" ? "profile"
       : "other";
@@ -659,6 +660,18 @@ export class Room {
         if (!(REACTIONS as readonly unknown[]).includes(action.emoji)) return reject("invalid");
         return { out: [{ to: null, msg: { type: "react", memberId, emoji: action.emoji as Reaction } }], disconnect: [] };
       }
+      case "gesture": {
+        if (!(GESTURES as readonly unknown[]).includes(action.gesture)) return reject("invalid");
+        if (action.gesture === "wave") {
+          if (me.muted) return reject("muted");
+          return { out: [{ to: null, msg: { type: "wave", memberId } }], disconnect: [] };
+        }
+        const pose = action.gesture === "stand" ? undefined : action.gesture;
+        if (me.pose === pose) return none;
+        if (pose) me.pose = pose;
+        else delete me.pose;
+        return { out: [this.memberOut(me)], disconnect: [] };
+      }
       case "chat": {
         if (me.muted) return reject("muted");
         const text = cleanChat(action.text);
@@ -675,6 +688,7 @@ export class Room {
         me.t0 = now;
         me.x = dest.x;
         me.y = dest.y;
+        delete me.pose; // andar levanta quem estava sentado ou dançando
         return { out: [{ to: null, msg: { type: "moved", memberId, fromX: me.fromX, fromY: me.fromY, x: me.x, y: me.y, t0: now } }], disconnect: [] };
       }
       case "status": {

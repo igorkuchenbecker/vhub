@@ -165,6 +165,38 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .react-love .tail, .react-fire .tail, .react-clap .tail, .react-woot .tail, .react-laugh .tail { animation: wag .16s ease-in-out infinite alternate; }
 .react-clap .arm, .react-woot .arm, .react-sing .ear-l, .react-woot .ear-l { animation: flop .16s ease-in-out infinite alternate; }
 .react-clap .ear-r, .react-woot .ear-r, .react-sing .ear-r { animation: flop .16s ease-in-out -.08s infinite alternate; }
+/* Gestos (ADR 0016): aceno com o braço (ou a orelha), dança que dura e sentar no chão. */
+:is(#crowd, #dj-slot) .react-wave .bob { animation: r-wave 1.3s ease-in-out; }
+@keyframes r-wave { 0%, 100% { transform: none; } 20%, 60% { transform: rotate(-7deg) translateY(-3px); } 40%, 80% { transform: rotate(5deg) translateY(-3px); } }
+.react-wave .arm, .react-wave .ear-r { animation: wave-arm .22s ease-in-out infinite alternate; }
+@keyframes wave-arm { from { rotate: -30deg; } to { rotate: 35deg; } }
+#crowd .pose-dance .bob { animation: dance .42s ease-in-out infinite alternate; }
+#crowd .pose-dance .leg-l { animation: step .42s ease-in-out infinite; }
+#crowd .pose-dance .leg-r { animation: step .42s ease-in-out -.21s infinite; }
+#crowd .pose-dance .arm, #crowd .pose-dance .ear-l, #crowd .pose-dance .tail { animation: flop .21s ease-in-out infinite alternate; }
+@keyframes dance {
+  0% { transform: translateX(-4px) rotate(-10deg); scale: 1.04 .96; }
+  50% { transform: translateY(-9px) rotate(0); scale: .96 1.05; }
+  100% { transform: translateX(4px) rotate(10deg); scale: 1.04 .96; }
+}
+#crowd .pose-sit .bob { animation: none; transform: translateY(6px); scale: 1.06 .86; }
+#crowd .pose-sit .leg { rotate: 80deg; }
+.gestures button[aria-pressed="true"] { background: rgba(255, 211, 107, .22); border-color: var(--gold); }
+@media (prefers-reduced-motion: reduce) {
+  #crowd .pose-dance .bob, #crowd .pose-dance .leg, #crowd .pose-dance .arm, #crowd .pose-dance .ear-l, #crowd .pose-dance .tail { animation: none; }
+  #crowd .pose-dance .bob { transform: rotate(-6deg); }
+}
+
+/* Perfil de outra pessoa */
+.member-top { display: flex; gap: 14px; align-items: center; }
+.member-char { flex: none; }
+.member-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.member-stats > div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .03); }
+.member-stats dt { font-size: 12px; color: var(--muted, #a9a3c9); }
+.member-stats dd { margin: 2px 0 0; font-weight: 800; font-variant-numeric: tabular-nums; }
+.member-items { display: grid; gap: 4px; }
+.member-items:empty, #member-actions:empty { display: none; }
+
 /* Pista em festa: muitas reações juntas e todo mundo pula no mesmo tempo. */
 .app.hype #crowd .char .bob, .app.hype #dj-slot .bob { animation: hype .38s ease-in-out infinite alternate; }
 @keyframes hype { from { transform: translateY(0); scale: 1.06 .94; } to { transform: translateY(-12px); scale: .96 1.06; } }

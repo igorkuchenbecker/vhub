@@ -166,6 +166,9 @@ continua na sala, mas não ouve.
   da sala) é uma curtida, guardada no perfil. Medalhas fixas em 10, 50, 100, 500, 1 mil, 5 mil, 10 mil…
   aparecem na aba Pessoas e no ranking, e a sala inteira vê quando alguém ganha uma. Aba **Curtidas** no
   ranking (desde sempre); **DJ da semana** conta curtidas da semana. [ADR 0015](../docs/adr/0015-curtidas-e-medalhas.md).
+- **Gestos e perfil:** 👋 acena, 🕺 dança e 🪑 senta (dançar e sentar duram até você andar ou apertar de
+  novo). Clique no bicho de alguém para ver o perfil: nível, curtidas, medalha, placar da noite e cosméticos.
+  [ADR 0017](../docs/adr/0017-gestos-e-perfil-ao-clicar.md).
 - **Trocas:** na aba Pessoas, **trocar** abre uma janela para os dois: cada um marca os cosméticos que oferece
   e confirma; mudar a oferta desfaz as confirmações, e a troca só acontece com as duas. Precisa de perfil salvo.
   [ADR 0019](../docs/adr/0019-trocas.md).
