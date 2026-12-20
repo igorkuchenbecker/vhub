@@ -11,6 +11,18 @@ body {
 .center { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
 .hero { width: min(560px, 100%); display: grid; gap: 10px; }
 .hero .logo { font-size: 40px; }
+button.primary.gold { background: linear-gradient(180deg, #ffe39b, var(--gold)); border-color: var(--gold); color: #2b1d00; box-shadow: 0 0 24px rgba(255, 211, 107, .35), 0 2px 0 rgba(0, 0, 0, .35); }
+/* Salas abertas (ADR 0018) */
+.open-rooms { display: grid; gap: 6px; margin-top: 6px; }
+.open-rooms-list { display: grid; gap: 6px; }
+.open-rooms-list li { padding: 0; }
+.open-room { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .03); color: inherit; text-decoration: none; }
+.open-room:hover, .open-room:focus-visible { border-color: var(--neon); background: rgba(78, 240, 160, .06); }
+.open-room > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.room-name { font-weight: 700; color: var(--gold); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listing-form { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.listing-form h3 { margin: 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.listing-form label.small { display: grid; gap: 4px; margin: 0; }
 button.primary.alt { background: linear-gradient(180deg, #ff9a9a, var(--coral)); border-color: var(--coral); color: #2b0b0b; box-shadow: 0 0 24px rgba(255, 107, 107, .35), 0 2px 0 rgba(0, 0, 0, .35); }
 .gate-card { width: min(520px, 100%); display: grid; gap: 12px; }
 .gate-card label { display: grid; gap: 4px; }
@@ -501,3 +513,11 @@ dialog.rank-modal { width: min(520px, calc(100vw - 24px)); }
 @media (max-width: 700px) {
   .furni-btn { left: 8px; bottom: 8px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
 }
+
+/* Trocas (ADR 0019) */
+.trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.trade-list { display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+.trade-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .03); }
+.trade-item label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#trade-ready[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #2b1d00; }
+@media (max-width: 560px) { .trade-cols { grid-template-columns: 1fr; } }

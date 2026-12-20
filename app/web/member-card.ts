@@ -17,7 +17,7 @@ export interface MemberCard {
   refresh(): void;
 }
 
-export function mountMemberCard(conn: RoomConnection): MemberCard {
+export function mountMemberCard(conn: RoomConnection, onTrade?: (memberId: string) => void): MemberCard {
   const dialog = $<HTMLDialogElement>("member-modal");
   let shown: string | null = null;
   $("member-close").onclick = () => dialog.close();
@@ -56,6 +56,19 @@ export function mountMemberCard(conn: RoomConnection): MemberCard {
       const it = id ? COSMETIC_BY_ID.get(id) : undefined;
       return it ? [`${SLOT_PT[slot]}: ${it.name}`] : [];
     });
+    const actions = $("member-actions");
+    actions.replaceChildren();
+    if (onTrade) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "primary";
+      b.textContent = "Propor troca";
+      b.onclick = () => {
+        dialog.close();
+        onTrade(m.id);
+      };
+      actions.append(b);
+    }
     const list = $("member-items");
     list.replaceChildren(
       ...(items.length ? items : ["Nenhum cosmético equipado"]).map((t) => {

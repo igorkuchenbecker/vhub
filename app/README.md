@@ -175,6 +175,13 @@ recurso (assim PRs abertos ao mesmo tempo não brigam por este README). Por exem
 - **Gestos e perfil:** 👋 acena, 🕺 dança e 🪑 senta (dançar e sentar duram até você andar ou apertar de
   novo). Clique no bicho de alguém para ver o perfil: nível, curtidas, medalha, placar da noite e cosméticos.
   [ADR 0017](../docs/adr/0017-gestos-e-perfil-ao-clicar.md).
+- **Quarto e salas abertas:** **Meu quarto** (página inicial) abre uma sala de música só sua, que volta sempre
+  no mesmo link. O dono de qualquer sala dá um nome e marca "Mostrar na lista" (aba Pessoas) para ela aparecer
+  em **Salas abertas**, onde qualquer um entra sem convite. `VHUB_QUARTOS=off` desliga os quartos.
+  [ADR 0018](../docs/adr/0018-quarto-proprio-e-salas-abertas.md).
+- **Trocas:** na aba Pessoas, **trocar** abre uma janela para os dois: cada um marca os cosméticos que oferece
+  e confirma; mudar a oferta desfaz as confirmações, e a troca só acontece com as duas. Precisa de perfil salvo.
+  [ADR 0019](../docs/adr/0019-trocas.md).
 
 ## Atualizar sem perder a sala
 

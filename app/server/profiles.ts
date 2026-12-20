@@ -18,6 +18,14 @@ export interface ProfileKey {
   secret: string;
 }
 
+export interface Home {
+  roomId: string;
+  code: string;
+  ownerKey: string;
+  name: string;
+  listed: boolean;
+}
+
 export interface StoredProfile {
   profile: Profile | null;
   xp: number;
@@ -114,6 +122,14 @@ export class ProfileStore implements FurniBank {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS like_events_at ON like_events (at);
+      CREATE TABLE IF NOT EXISTS homes (
+        profile_id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL UNIQUE,
+        code TEXT NOT NULL,
+        owner_key TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        listed INTEGER NOT NULL DEFAULT 0
+      );
     `);
     // Móveis (ADR 0016): cada um é uma linha com id próprio, para poder ir de um perfil a outro
     // (trocas). room_id NULL = guardado no inventário; senão, colocado nessa sala.
@@ -170,6 +186,25 @@ export class ProfileStore implements FurniBank {
       else this.release(r.id);
     }
     return kept;
+  }
+
+  /** Quarto do perfil (ADR 0018): mesmo id, link e chave de dono sempre que ele voltar. */
+  getHome(id: string): Home | null {
+    const row = this.db.prepare("SELECT room_id, code, owner_key, name, listed FROM homes WHERE profile_id = ?").get(id) as
+      | { room_id: string; code: string; owner_key: string; name: string; listed: number }
+      | undefined;
+    return row ? { roomId: row.room_id, code: row.code, ownerKey: row.owner_key, name: row.name, listed: Number(row.listed) === 1 } : null;
+  }
+
+  saveHome(id: string, home: Home): void {
+    this.db
+      .prepare("INSERT INTO homes (profile_id, room_id, code, owner_key, name, listed) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET room_id = excluded.room_id, code = excluded.code, owner_key = excluded.owner_key, name = excluded.name, listed = excluded.listed")
+      .run(id, home.roomId, home.code, home.ownerKey, home.name, home.listed ? 1 : 0);
+  }
+
+  /** O dono mudou o nome, a lista ou o código do quarto dentro da sala. */
+  updateHomeByRoom(roomId: string, change: { code: string; name: string; listed: boolean }): void {
+    this.db.prepare("UPDATE homes SET code = ?, name = ?, listed = ? WHERE room_id = ?").run(change.code, change.name, change.listed ? 1 : 0, roomId);
   }
 
   /** Anota um ganho de XP para o ranking da semana. Apaga o que passou de 15 dias. */
@@ -291,6 +326,31 @@ export class ProfileStore implements FurniBank {
     return { xp: Number(row.xp), points: Number(row.xp) - Number(row.points_spent), owned: [...this.owned(id)], furni: this.list(id) };
   }
 
+  /**
+   * Troca (ADR 0019) numa transação: cada item precisa ser de quem o oferece e o outro ainda não pode
+   * tê-lo. Se qualquer item falhar, nada muda. O preço pago fica registrado na linha, como estava.
+   */
+  trade(a: string, itemsA: readonly string[], b: string, itemsB: readonly string[]): boolean {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const has = this.db.prepare("SELECT 1 FROM inventory WHERE profile_id = ? AND item_id = ?");
+      const ok =
+        itemsA.every((i) => has.get(a, i) && !has.get(b, i)) &&
+        itemsB.every((i) => has.get(b, i) && !has.get(a, i)) &&
+        (itemsA.length > 0 || itemsB.length > 0);
+      if (ok) {
+        const move = this.db.prepare("UPDATE inventory SET profile_id = ? WHERE profile_id = ? AND item_id = ?");
+        for (const i of itemsA) move.run(b, a, i);
+        for (const i of itemsB) move.run(a, b, i);
+      }
+      this.db.exec(ok ? "COMMIT" : "ROLLBACK");
+      return ok;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   /** Compra com preço fixo, numa transação. Devolve o motivo quando não dá. */
   buy(id: string, itemId: string, now: number): { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" | "full" } {
     const furni = FURNI_BY_KIND.get(itemId);
@@ -345,6 +405,7 @@ export class ProfileStore implements FurniBank {
     this.db.prepare("DELETE FROM xp_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM like_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM inventory WHERE profile_id = ?").run(id);
+    this.db.prepare("DELETE FROM homes WHERE profile_id = ?").run(id);
     return Number(this.db.prepare("DELETE FROM profiles WHERE id = ?").run(id).changes) > 0;
   }
 

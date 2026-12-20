@@ -54,6 +54,8 @@ PRs abertos ao mesmo tempo não brigam pela última linha da tabela (ver "Como t
 | 2026-12-16 | Igor pediu ranking obrigatório de curtidas recebidas com medalhas fixas 10, 50, 100, 500, 1000, 5000…: curtida = woot de outra pessoa na faixa (DJ ou pedido), guardada no perfil; DJ da semana passa a contar curtidas ([ADR 0015](docs/adr/0015-curtidas-e-medalhas.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu a sala em visão isométrica (pixel art, piso de ladrilhos, andar até onde clicar) junto com móveis comprados na loja, colocados na sala e onde dá para sentar; inventário de móveis no SQLite dos perfis, transferível entre perfis ([ADR 0016](docs/adr/0016-sala-isometrica-e-moveis.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu gestos (dançar, acenar, sentar) e perfil ao clicar no bicho de alguém ([ADR 0017](docs/adr/0017-gestos-e-perfil-ao-clicar.md), PROPOSTA até o merge). |
+| 2026-12-20 | Igor pediu quarto próprio com lista de salas abertas: um quarto por perfil salvo, mesmo link sempre, sala só entra na lista se o dono marcar ([ADR 0018](docs/adr/0018-quarto-proprio-e-salas-abertas.md), PROPOSTA até o merge). |
+| 2026-12-20 | Igor pediu trocas de cosméticos e móveis entre pessoas: só itens (sem pontos), os dois confirmam, mudar a oferta desfaz as confirmações; móveis depois do ADR 0016 ([ADR 0019](docs/adr/0019-trocas.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
 Agreement antes de ligar a Twitch em qualquer endereço público (o texto não carregou para o agente;

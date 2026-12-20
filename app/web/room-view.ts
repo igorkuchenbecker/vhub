@@ -22,6 +22,7 @@ import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { mountShop } from "./shop.ts";
+import { mountTrade } from "./trade.ts";
 import { mountGestures } from "./gestures.ts";
 import { mountMemberCard } from "./member-card.ts";
 import { mountRanking } from "./ranking.ts";
@@ -117,7 +118,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   profilePanel = mountProfilePanel(conn);
   // Comprou um móvel: o painel "Móveis" já mostra (o inventário veio na resposta da compra).
   const shop = mountShop(conn, { onFurni: () => editor.onMessage({ type: "inventory", furni: conn.inventory }) });
-  const memberCard = mountMemberCard(conn);
+  const trade = mountTrade(conn, (text) => systemLine(text));
+  const memberCard = mountMemberCard(conn, (id) => trade.start(id));
   const gestures = mountGestures(conn, $("gestures"));
   mountRanking();
 
@@ -187,6 +189,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
     $("invite-code").textContent = conn.role === "owner" ? conn.code : "";
+    const roomName = r?.name || (r?.home ? "Quarto" : "");
+    $("room-name").textContent = roomName;
+    $("room-name").hidden = !roomName;
+    $("listing-title").textContent = r?.home ? "Quarto na lista de salas abertas" : "Lista de salas abertas";
+    // Não sobrescreve o que o dono está digitando.
+    if (document.activeElement !== $("listing-name")) $<HTMLInputElement>("listing-name").value = r?.name ?? "";
+    $<HTMLInputElement>("listing-on").checked = Boolean(r?.listed);
     const roomPauseBtn = $<HTMLButtonElement>("room-pause");
     roomPauseBtn.hidden = !(kind === "music" && conn.role === "owner" && Boolean(r?.playback));
     setIconLabel(roomPauseBtn, paused ? "play" : "pause", paused ? "Retomar sala" : "Pausar sala");
@@ -503,6 +512,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
           t.textContent = tag;
           li.append(t);
         }
+        if (m.id !== me) li.append(button("trocar", () => trade.start(m.id), `propor uma troca a ${m.name}`));
         const canModerate = m.id !== me && m.role !== "owner" && (conn.role === "owner" || (conn.role === "mod" && m.role === "member"));
         if (canModerate) {
           li.append(button(m.muted ? "liberar fala" : "silenciar", () => conn.act({ type: "mute", memberId: m.id, muted: !m.muted })));
@@ -850,6 +860,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     onQueueMessage?.(msg);
     onSpotifyMessage?.(msg);
     const profileHandled = profilePanel?.onMessage(msg) ?? false;
+    if (trade.onMessage(msg)) return;
     shop.onMessage(msg);
     if (msg.type === "furni") renderFurni();
     editor.onMessage(msg);
@@ -1091,6 +1102,12 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("dj-leave").onclick = () => conn.act({ type: "leave-djs" });
   $("skip").onclick = () => conn.act({ type: "skip" });
   $("new-link").onclick = () => conn.act({ type: "new-link" });
+  $<HTMLFormElement>("listing-form").onsubmit = (ev) => {
+    ev.preventDefault();
+    const listed = $<HTMLInputElement>("listing-on").checked;
+    conn.act({ type: "set-listing", listed, name: $<HTMLInputElement>("listing-name").value });
+    systemLine(listed ? "Sua sala aparece na lista de salas abertas." : "Sua sala saiu da lista de salas abertas.");
+  };
   const sendSkipVoteSettings = () => {
     const enabled = $<HTMLInputElement>("skip-vote-enabled").checked;
     const ratio = Number($<HTMLSelectElement>("skip-vote-ratio").value);

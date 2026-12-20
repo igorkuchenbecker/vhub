@@ -6,6 +6,14 @@ export const MAX_ROOMS = 500;
 /** Uma sala sem ninguém conectado por este tempo (ms) é apagada. */
 export const EMPTY_ROOM_TTL = 10 * 60_000;
 
+export interface HomeSpec {
+  roomId?: string;
+  code?: string;
+  ownerKey?: string;
+  name?: string;
+  listed?: boolean;
+}
+
 export class Registry {
   private rooms = new Map<string, Room>();
   private byCode = new Map<string, string>();
@@ -19,11 +27,20 @@ export class Registry {
     this.bank = bank;
   }
 
-  create(kind: unknown, now: number): { room: Room; ownerKey: string } | null {
+  /**
+   * Cria uma sala. `home` remonta o quarto de um perfil (ADR 0018) com o mesmo id, código e chave de
+   * dono de antes; se o código já estiver em uso por outra sala, o quarto ganha um código novo.
+   */
+  create(kind: unknown, now: number, home?: HomeSpec): { room: Room; ownerKey: string } | null {
     if (!(ROOM_KINDS as readonly unknown[]).includes(kind)) return null;
     if (this.rooms.size >= MAX_ROOMS) return null;
-    const ownerKey = newSecret();
-    const room = new Room({ id: newSecret(9), kind: kind as RoomKind, code: newSecret(9), ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}) }, now);
+    if (home?.roomId && this.rooms.has(home.roomId)) return null;
+    const ownerKey = home?.ownerKey ?? newSecret();
+    const code = home?.code && !this.byCode.has(home.code) ? home.code : newSecret(9);
+    const room = new Room(
+      { id: home?.roomId ?? newSecret(9), kind: kind as RoomKind, code, ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}), ...(home ? { home: true, name: home.name, listed: home.listed } : {}) },
+      now,
+    );
     this.rooms.set(room.id, room);
     this.byCode.set(room.code, room.id);
     return { room, ownerKey };
@@ -65,6 +82,11 @@ export class Registry {
       }
     }
     return gone;
+  }
+
+  /** Salas na lista de salas abertas: as mais cheias primeiro. */
+  listed(): Room[] {
+    return [...this.rooms.values()].filter((r) => r.listed).sort((a, b) => b.connectedCount() - a.connectedCount());
   }
 
   all(): Room[] {
