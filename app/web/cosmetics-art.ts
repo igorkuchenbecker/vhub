@@ -1,93 +1,129 @@
-// Arte dos cosméticos da loja (ADR 0012): original do vhub, desenhada por código no mesmo traço
-// dos bichos (tinta escura grossa, cores neon). Licença: a mesma do código (AGPL-3.0-only).
+// Arte dos cosméticos da loja (ADR 0012) em pixel art (ADR 0021), no mesmo estilo dos bichos: grade de
+// pixels com contorno escuro, vista na diagonal. Itens de costas ficam atrás do corpo quando o bicho vem
+// para a frente e por cima dele quando vai embora. Original do vhub; licença do código (AGPL-3.0-only).
 import type { Equipped } from "../shared/cosmetics.ts";
+import type { Head, View } from "./characters.ts";
+import { Pix } from "./pixel.ts";
 
 const NS = "http://www.w3.org/2000/svg";
-const INK = "#16122b";
-const stroke = { stroke: INK, "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" };
 
-type Attrs = Record<string, string | number>;
-function el(tag: string, attrs: Attrs, parent: Element): SVGElement {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  parent.append(e);
-  return e;
-}
-
-/** Aura: atrás de tudo, centrada no corpo. */
-export function drawAura(root: Element, eq: Equipped, headY: number): void {
-  const g = el("g", { class: "cos-aura" }, root);
-  const cy = headY / 2;
-  if (eq.aura === "neon-aura") {
-    el("ellipse", { cx: 0, cy, rx: 30, ry: -headY / 2 + 22, fill: "none", stroke: "#4ef0a0", "stroke-width": 3, opacity: 0.7 }, g);
-    el("ellipse", { cx: 0, cy, rx: 26, ry: -headY / 2 + 18, fill: "rgba(78,240,160,.22)" }, g);
+/** Aura: atrás de tudo, um anel de pixels em volta do bicho. */
+export function drawAura(root: Element, eq: Equipped, h: Head): void {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "cos-aura");
+  root.append(g);
+  const cy = (h.cy - h.ry) / 2;
+  const rx = 11;
+  const ry = -cy + 2;
+  const ring = new Pix();
+  const color = eq.aura === "star-aura" ? "#ffd36b" : "#4ef0a0";
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+    for (let x = -rx - 1; x <= rx + 1; x++) {
+      const d = ((x + 0.5) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2;
+      if (d <= 1 && d > 0.78) ring.dot(x, y, color);
+      else if (d <= 0.78) ring.dot(x, y, eq.aura === "star-aura" ? "rgba(255,211,107,.16)" : "rgba(78,240,160,.16)");
+    }
   }
+  ring.render(g, "", false).setAttribute("opacity", "0.85");
   if (eq.aura === "star-aura") {
-    el("ellipse", { cx: 0, cy, rx: 30, ry: -headY / 2 + 22, fill: "rgba(255,211,107,.22)", stroke: "#ffd36b", "stroke-width": 1.5, opacity: 0.9 }, g);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const x = Math.cos(a) * 30;
-      const y = cy + Math.sin(a) * (-headY / 2 + 20);
-      el("path", { class: "cos-star", d: `M ${x} ${y - 7} L ${x + 2} ${y - 2} L ${x + 7} ${y} L ${x + 2} ${y + 2} L ${x} ${y + 7} L ${x - 2} ${y + 2} L ${x - 7} ${y} L ${x - 2} ${y - 2} Z`, fill: "#ffd36b", stroke: INK, "stroke-width": 1, style: `animation-delay:${i * 0.2}s` }, g);
+      const x = Math.round(Math.cos(a) * rx);
+      const y = Math.round(cy + Math.sin(a) * ry);
+      const star = new Pix().set(x, y, "#ffd36b").set(x - 1, y, "#ffd36b").set(x + 1, y, "#ffd36b").set(x, y - 1, "#ffd36b").set(x, y + 1, "#ffd36b").dot(x, y, "#fff6d0");
+      star.render(g, "cos-star").setAttribute("style", `animation-delay:${i * 0.2}s`);
     }
   }
 }
 
-/** Costas: desenhado antes do corpo, então fica atrás dele. */
-export function drawBack(g: Element, eq: Equipped, headY: number, color: string): void {
-  const y = headY + 14;
-  if (eq.back === "cape") el("path", { d: `M -12 ${y} L -18 -2 L 18 -2 L 12 ${y} Z`, fill: "#ff6b6b", ...stroke }, g);
-  if (eq.back === "bat-wings") {
-    for (const s of [-1, 1]) {
-      el("path", { class: "cos-wing", d: `M ${s * 8} ${y + 4} q ${s * 18} -16 ${s * 28} -4 q ${s * -6} 2 ${s * -6} 8 q ${s * -6} -2 ${s * -8} 4 q ${s * -6} -4 ${s * -14} 0 Z`, fill: "#3a2b6b", ...stroke }, g);
-    }
+/** Costas: capa e asas. O chamador escolhe a camada pela visão (atrás ou por cima do corpo). */
+export function drawBackItem(g: Element, eq: Equipped, h: Head, v: View): void {
+  const p = new Pix();
+  const sh = Math.round(h.cy + h.ry) - 1; // altura dos ombros
+  if (eq.back === "cape") {
+    p.poly([[-5, sh], [5, sh], [7, 0], [-7, 0]], "#ff6b6b");
+    if (v === "back") for (const x of [-3, 0, 3]) p.rect(x, sh + 3, 1, -sh - 4, "#d94a4a", true);
+    p.render(g, "cos-cape");
+    return;
   }
-  if (eq.back === "angel-wings") {
-    for (const s of [-1, 1]) {
-      el("path", { class: "cos-wing", d: `M ${s * 8} ${y + 6} q ${s * 10} -26 ${s * 30} -18 q ${s * -2} 10 ${s * -10} 14 q ${s * 4} 4 ${s * -4} 8 q ${s * -8} 0 ${s * -16} -4 Z`, fill: "#f1f2ff", ...stroke, stroke: "#6bc7ff" }, g);
-    }
+  if (eq.back !== "bat-wings" && eq.back !== "angel-wings") return;
+  const bat = eq.back === "bat-wings";
+  const fill = bat ? "#3a2b6b" : "#f1f2ff";
+  const vein = bat ? "#5a46a0" : "#b8ecff";
+  for (const s of [-1, 1]) {
+    const w = new Pix();
+    const pts: [number, number][] = bat
+      ? [[s * 3, sh + 1], [s * 13, sh - 5], [s * 12, sh + 2], [s * 10, sh + 1], [s * 9, sh + 4], [s * 6, sh + 3], [s * 3, sh + 6]]
+      : [[s * 3, sh + 2], [s * 6, sh - 6], [s * 11, sh - 9], [s * 14, sh - 6], [s * 13, sh - 2], [s * 11, sh + 1], [s * 8, sh + 4], [s * 4, sh + 6]];
+    w.poly(pts, fill);
+    if (bat) w.line(s * 4, sh + 2, s * 11, sh - 3, vein, 1, true);
+    else for (const dy of [-4, -1, 2]) w.line(s * 5, sh + dy + 2, s * 12, sh + dy - 2, vein, 1, true);
+    w.render(g, "cos-wing");
   }
-  void color;
 }
 
 /** Cabeça: no lugar do acessório grátis. Devolve true se desenhou algo. */
-export function drawHead(g: Element, eq: Equipped, headY: number): boolean {
-  const t = headY - 14;
+export function drawHeadItem(g: Element, eq: Equipped, h: Head, v: View): boolean {
+  const p = new Pix();
+  const top = Math.round(h.cy - h.ry);
+  const cx = Math.round(h.cx);
   switch (eq.head) {
     case "party-hat":
-      el("path", { d: `M -8 ${t + 4} L 0 ${t - 16} L 8 ${t + 4} Z`, fill: "#ff9bd2", ...stroke }, g);
-      el("circle", { cx: 0, cy: t - 17, r: 3, fill: "#ffd36b", ...stroke, "stroke-width": 1.5 }, g);
-      return true;
+      p.poly([[cx - 3.5, top + 1], [cx + 0.5, top - 8], [cx + 4, top + 1]], "#ff9bd2");
+      p.rect(cx - 2, top - 3, 4, 1, "#4ef0a0", true);
+      p.rect(cx - 1, top - 10, 2, 2, "#ffd36b");
+      break;
     case "horns":
-      for (const s of [-1, 1]) el("path", { d: `M ${s * 7} ${t + 4} q ${s * 2} -10 ${s * 8} -12 q ${s * -2} 6 ${s * -1} 12 Z`, fill: "#ff7a6b", ...stroke }, g);
-      return true;
+      p.poly([[cx - 5, top + 2], [cx - 6, top - 4], [cx - 2, top + 1]], "#ff7a6b");
+      p.poly([[cx + 3, top + 1], [cx + 6, top - 4], [cx + 6, top + 2]], "#ff7a6b");
+      break;
     case "crown":
-      el("path", { d: `M -11 ${t + 4} L -11 ${t - 6} L -5 ${t} L 0 ${t - 9} L 5 ${t} L 11 ${t - 6} L 11 ${t + 4} Z`, fill: "#ffd36b", ...stroke }, g);
-      el("circle", { cx: 0, cy: t - 1, r: 2, fill: "#ff6b6b" }, g);
+      p.rect(cx - 5, top - 2, 11, 3, "#ffd36b");
+      for (const x of [cx - 5, cx, cx + 5]) p.rect(x, top - 4, 1, 2, "#ffd36b");
+      if (v === "front") p.dot(cx + 2, top - 1, "#ff6b6b");
+      else p.dot(cx - 2, top - 1, "#6bc7ff");
+      break;
+    case "halo": {
+      const y = top - 4;
+      for (let x = -6; x <= 6; x++) {
+        const d = (x / 6.5) ** 2;
+        if (d > 0.55) p.set(cx + x, y, "#ffd36b").set(cx + x, y + 1, "#ffd36b");
+        else p.set(cx + x, y - 1, "#ffd36b").set(cx + x, y + 2, "#ffd36b");
+      }
+      p.render(g, "cos-halo", false);
       return true;
-    case "halo":
-      el("ellipse", { class: "cos-halo", cx: 0, cy: t - 8, rx: 12, ry: 3.5, fill: "none", stroke: "#ffd36b", "stroke-width": 3 }, g);
-      return true;
+    }
     default:
       return false;
   }
+  p.render(g, "cos-head");
+  return true;
 }
 
 /** Pet: ao lado do dono, à direita, no chão. */
 export function drawPet(root: Element, eq: Equipped): void {
   if (!eq.pet) return;
-  const g = el("g", { class: "cos-pet", transform: "translate(32 0) scale(1.35)" }, root);
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "cos-pet");
+  g.setAttribute("transform", "translate(32 0)");
+  root.append(g);
+  const sh = new Pix().oval(0, 0, 4, 1.2, "rgba(5,3,20,.32)", { dark: false, light: false });
+  sh.render(g, "shadow", false);
   if (eq.pet === "pet-frog") {
-    el("ellipse", { cx: 0, cy: -6, rx: 8, ry: 6, fill: "#4ef0a0", ...stroke }, g);
-    for (const sx of [-4, 4]) {
-      el("circle", { cx: sx, cy: -12, r: 3, fill: "#4ef0a0", ...stroke, "stroke-width": 1.8 }, g);
-      el("circle", { cx: sx, cy: -12, r: 1.2, fill: INK }, g);
-    }
+    const p = new Pix();
+    p.oval(-2, -7, 1.8, 1.8, "#4ef0a0").oval(2, -7, 1.8, 1.8, "#4ef0a0");
+    p.oval(0, -3, 4.5, 3, "#4ef0a0");
+    p.dot(-2, -8, "#fff").dot(2, -8, "#fff").dot(-2, -7, "#16122b").dot(2, -7, "#16122b");
+    p.render(g);
   }
   if (eq.pet === "pet-ufo") {
-    const f = el("g", { class: "cos-float" }, g);
-    el("ellipse", { cx: 0, cy: -22, rx: 5, ry: 4, fill: "#6bc7ff", ...stroke, "stroke-width": 1.8 }, f);
-    el("ellipse", { cx: 0, cy: -18, rx: 11, ry: 4, fill: "#c9a7ff", ...stroke }, f);
-    for (const x of [-6, 0, 6]) el("circle", { cx: x, cy: -18, r: 1.3, fill: "#ffd36b" }, f);
+    const f = document.createElementNS(NS, "g");
+    f.setAttribute("class", "cos-float");
+    g.append(f);
+    const p = new Pix();
+    p.oval(0, -11, 2.5, 2.2, "#6bc7ff", { dark: false });
+    p.oval(0, -9, 5.5, 1.8, "#c9a7ff");
+    for (const x of [-3, 0, 3]) p.dot(x, -9, "#ffd36b");
+    p.render(f);
   }
 }

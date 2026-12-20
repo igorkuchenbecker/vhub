@@ -17,7 +17,8 @@ import {
 } from "../shared/protocol.ts";
 import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type Tile } from "../shared/iso.ts";
 import { coversOf, FURNI_BY_KIND, furniDepth, isCover, placeOf, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
-import { createCharacter } from "./characters.ts";
+import { createCharacter, setView } from "./characters.ts";
+import { mountCamera } from "./camera.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
@@ -58,6 +59,8 @@ interface Avatar {
   /** Profundidade para a ordem de desenho (x + y; sentado: logo à frente do assento). */
   depth: number;
   facing: 1 | -1;
+  /** De costas: andando para cima na tela (ADR 0021). */
+  back: boolean;
   /** Reação em andamento (classe react-*) e até quando ela dura (Date.now()). */
   reaction?: { kind: string; until: number };
 }
@@ -250,7 +253,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         if (isMe) node.setAttribute("data-me", "true");
         const flip = document.createElementNS(NS, "g") as SVGGElement;
         if (prev && prev.facing < 0) flip.setAttribute("transform", "scale(-1 1)");
-        flip.append(createCharacter(m.species, m.color, m.accessory, m.equipped));
+        const char = createCharacter(m.species, m.color, m.accessory, m.equipped);
+        if (prev?.back) setView(char, "back");
+        flip.append(char);
         node.append(flip);
         // Nome numa plaquinha; largura aproximada pelo número de letras (evita medir o texto a cada quadro).
         const w = Math.max(28, [...m.name].length * 7 + 14);
@@ -277,6 +282,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
           y: prev ? prev.y : m.y,
           depth: prev ? prev.depth : m.x + m.y,
           facing: prev ? prev.facing : 1,
+          back: prev?.back ?? false,
           reaction: prev?.reaction,
         };
         avatars.set(m.id, a);
@@ -988,6 +994,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const sp = toScreen(a.x, a.y);
       const tr = `translate(${sp.x.toFixed(1)} ${(sp.y + (seat ? SIT_DROP : 0)).toFixed(1)}) scale(${CHAR_SCALE})`;
       if (a.node.getAttribute("transform") !== tr) a.node.setAttribute("transform", tr);
+      if (r.id === conn.memberId) camera.follow(sp.x, sp.y - 30); // com zoom, a câmera acompanha você
       const depth = seat ? furniDepth(seat) + 0.1 : a.x + a.y + 0.05;
       if (Math.abs(depth - a.depth) > 0.01) {
         a.depth = depth;
@@ -1000,6 +1007,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       if (facing !== a.facing) {
         a.facing = facing;
         a.flip.setAttribute("transform", facing < 0 ? "scale(-1 1)" : "");
+      }
+      // Andando para cima na tela (dx + dy < 0) o bicho fica de costas; sentado, sempre de frente.
+      const back = seat ? false : step ? step.dx + step.dy < 0 : a.back;
+      if (back !== a.back) {
+        a.back = back;
+        const char = a.flip.firstElementChild;
+        if (char) setView(char, back ? "back" : "front");
       }
       if (a.reaction && a.reaction.until <= nowMs) a.reaction = undefined;
       // Com música tocando, todo mundo na pista balança a cabeça; quem curtiu dança; quem reagiu faz a reação;
@@ -1051,6 +1065,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     return inGrid(t.x, t.y) ? t : null;
   }
 
+  const camera = mountCamera(sceneSvg, { zoomIn: $("cam-in"), zoomOut: $("cam-out"), reset: $("cam-reset") });
   const scene = sceneSvg;
   const cursor = $<SVGPolygonElement>("tile-cursor");
   scene.addEventListener("pointermove", (ev) => {

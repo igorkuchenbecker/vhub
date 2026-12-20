@@ -7,6 +7,8 @@
   <title>vhub</title>
   <link rel="stylesheet" href="/base.css">
   <link rel="stylesheet" href="/room.css">
+  <link rel="stylesheet" href="/pixel.css">
+  <link rel="stylesheet" href="/camera.css">
 </head>
 <body>
   <!-- Início: criar uma sala -->
@@ -126,9 +128,15 @@
           </div>
         </div>
         <svg id="scene" viewBox="0 -380 960 820" preserveAspectRatio="xMidYMax meet" role="application" tabindex="0"
-             aria-label="Sala. Clique num ladrilho para andar (num sofá ou pufe, para sentar) ou use as setas do teclado.">
+             aria-label="Sala. Clique num ladrilho para andar (num sofá ou pufe, para sentar) ou use as setas do teclado. Mais e menos dão zoom.">
           <!-- Cenário montado por web/scene-art.ts -->
         </svg>
+        <!-- Zoom da sala (ADR 0022): pinça, roda do mouse ou estes botões; com zoom, arraste para mover. -->
+        <div class="cam-ctl" role="group" aria-label="Zoom da sala">
+          <button id="cam-in" type="button" aria-label="Aproximar a sala">+</button>
+          <button id="cam-out" type="button" aria-label="Afastar a sala">−</button>
+          <button id="cam-reset" type="button" aria-label="Ver a sala toda" title="Ver a sala toda" hidden>⤢</button>
+        </div>
         <!-- Atalho para a aba Móveis (decorar a sala, ADR 0016). -->
         <button id="furni-btn" class="furni-btn" type="button" aria-pressed="false" aria-controls="furni-panel">Decorar</button>
 
