@@ -15,7 +15,7 @@ import {
   type ServerMessage,
   type Status,
 } from "../shared/protocol.ts";
-import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type Tile } from "../shared/iso.ts";
+import { fromScreen, GRID, inGrid, nearestTile, separate, tileLift, toScreen, walkAt, type Tile } from "../shared/iso.ts";
 import { coversOf, FURNI_BY_KIND, furniDepth, isCover, placeOf, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
 import { createCharacter, setView } from "./characters.ts";
 import { mountCamera } from "./camera.ts";
@@ -307,7 +307,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const seen = new Set<string>();
     // Papel de parede e piso redesenham as paredes e o chão; não viram um nó (ADR 0025).
     const covers = coversOf(conn.furni);
-    setDecor(sceneSvg, { wallpaper: covers.wallpaper?.kind, flooring: covers.flooring?.kind });
+    setDecor(sceneSvg, { wallpaper: covers.wallpaper?.kind, flooring: covers.flooring?.kind, shape: conn.room?.shape });
     for (const f of conn.furni) {
       if (isCover(f.kind)) continue;
       seen.add(f.id);
@@ -986,6 +986,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       if (Math.abs(t.y - a.y) < 0.002) a.y = t.y;
       const seat = seated.get(r.id);
       const sp = toScreen(a.x, a.y);
+      sp.y -= tileLift(conn.room?.shape, a.x, a.y); // em cima do palco elevado (ADR 0026)
       const tr = `translate(${sp.x.toFixed(1)} ${(sp.y + (seat ? SIT_DROP : 0)).toFixed(1)}) scale(${CHAR_SCALE})`;
       if (a.node.getAttribute("transform") !== tr) a.node.setAttribute("transform", tr);
       if (r.id === conn.memberId) camera.follow(sp.x, sp.y - 30); // com zoom, a câmera acompanha você

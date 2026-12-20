@@ -15,6 +15,7 @@
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
+import { isShape } from "../shared/iso.ts";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve as resolvePath, sep } from "node:path";
@@ -286,12 +287,13 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         let room = saved ? registry.byId(saved.roomId) : undefined;
         let ownerKey = saved?.ownerKey;
         if (!room) {
-          const created = registry.create("music", now(), saved ?? {});
+          // Formato escolhido na tela inicial só vale para o quarto novo; o de um quarto que já existe fica.
+          const created = registry.create("music", now(), saved ?? (isShape(body.shape) ? { shape: body.shape } : {}));
           if (!created) return json(res, 503, { error: "limite de salas atingido; tente mais tarde" });
           room = created.room;
           ownerKey = created.ownerKey;
         }
-        store.saveHome(id, { roomId: room.id, code: room.code, ownerKey: ownerKey!, name: room.name, listed: room.listed });
+        store.saveHome(id, { roomId: room.id, code: room.code, ownerKey: ownerKey!, name: room.name, listed: room.listed, shape: room.shape });
         return json(res, 200, { roomId: room.id, code: room.code, ownerKey, kind: room.kind });
       }
       if (path === "/api/ranking") {
@@ -475,8 +477,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const before = room.code;
       const { out, disconnect } = room.act(memberId, msg.id, msg.baseVersion, msg.action, now());
       registry.syncCode(room, before);
-      if (room.home && opts.profiles && (msg.action.type === "set-listing" || msg.action.type === "new-link")) {
-        opts.profiles.updateHomeByRoom(room.id, { code: room.code, name: room.name, listed: room.listed });
+      if (room.home && opts.profiles && (msg.action.type === "set-listing" || msg.action.type === "new-link" || msg.action.type === "set-shape")) {
+        opts.profiles.updateHomeByRoom(room.id, { code: room.code, name: room.name, listed: room.listed, shape: room.shape });
       }
       if (profileId && msg.action.type === "update-profile" && out.some((o) => o.msg.type === "member")) {
         const m = room.member(memberId);

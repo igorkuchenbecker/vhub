@@ -5,7 +5,7 @@ import {
   type FurniKind, type PlacedFurni, type Rot,
 } from "../shared/furniture.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
-import { GRID, ORIGIN, TILE_W, type Tile } from "../shared/iso.ts";
+import { GRID, hasWalls, isShape, ORIGIN, ROOM_SHAPES, SHAPE_PT, TILE_W, type Tile } from "../shared/iso.ts";
 import type { RoomConnection } from "./connection.ts";
 import { drawFurni, furniThumb } from "./furni-art.ts";
 import { store } from "./store.ts";
@@ -92,6 +92,7 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
       return;
     }
     renderCovers();
+    renderShape();
     const stored = conn.inventory.filter((f) => f.roomId === null);
     const elsewhere = conn.inventory.filter((f) => f.roomId !== null && !conn.furni.some((p) => p.id === f.id)).length;
     if (!placing && !selected) {
@@ -162,7 +163,26 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
     say(`${FURNI_BY_KIND.get(kind)?.name} aplicado. O que estava antes volta para o inventário.`);
   }
 
+  /** Formato da sala (ADR 0026): só o dono troca, aqui no painel de decorar. */
+  const shapeRow = $("shape-row");
+  const shapeSel = $<HTMLSelectElement>("room-shape");
+  shapeSel.replaceChildren(...ROOM_SHAPES.map((s) => new Option(SHAPE_PT[s], s)));
+  shapeSel.onchange = () => {
+    if (!isShape(shapeSel.value)) return;
+    const id = conn.act({ type: "set-shape", shape: shapeSel.value });
+    pending = { id, text: "Não deu para trocar o formato agora." };
+    say("Formato trocado. Móveis que não couberem no formato novo voltam para o inventário de quem é dono.");
+  };
+  function renderShape(): void {
+    shapeRow.hidden = conn.role !== "owner";
+    if (document.activeElement !== shapeSel) shapeSel.value = conn.room?.shape ?? "quadrada";
+  }
+
   function startPlacing(p: Placing): void {
+    if ((placeOf(p.kind) === "wall" || placeOf(p.kind) === "wallpaper") && !hasWalls(conn.room?.shape)) {
+      say("O terraço não tem paredes: aqui não dá para pendurar nada nem pôr papel de parede.");
+      return;
+    }
     if (isCover(p.kind)) {
       if (p.itemId) applyCover(p.kind, p.itemId);
       return;
@@ -177,8 +197,9 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
   }
 
   function fits(p: Placing, at: Tile): boolean {
-    if (placeOf(p.kind) === "wall") return canHang(conn.furni, p.kind, at.x, at.y, p.rot, p.furniId);
-    return canPlace(floorMap(conn.furni, p.furniId), p.kind, at.x, at.y, p.rot);
+    const shape = conn.room?.shape;
+    if (placeOf(p.kind) === "wall") return canHang(conn.furni, p.kind, at.x, at.y, p.rot, p.furniId, shape);
+    return canPlace(floorMap(conn.furni, p.furniId, shape), p.kind, at.x, at.y, p.rot);
   }
 
   /**
@@ -317,7 +338,7 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
         drawGhost();
         render();
       }
-      if (msg.type === "inventory" || msg.type === "welcome" || msg.type === "member") render();
+      if (msg.type === "inventory" || msg.type === "welcome" || msg.type === "member" || msg.type === "room") render();
     },
   };
 }

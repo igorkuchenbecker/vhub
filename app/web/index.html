@@ -27,6 +27,9 @@
       <p id="home-error" class="bad" role="alert"></p>
       <div class="row" id="home-row" hidden>
         <button id="my-home" class="primary gold" data-icon="home"><span>Meu quarto</span></button>
+        <label class="small home-shape">Formato do quarto novo
+          <select id="home-shape"></select>
+        </label>
       </div>
       <section id="open-rooms" class="open-rooms" aria-labelledby="open-rooms-title" hidden>
         <h2 id="open-rooms-title">Salas abertas</h2>
@@ -301,6 +304,9 @@
           <p id="furni-hint" class="furni-hint" role="status"></p>
           <ul id="furni-inv" class="furni-inv plain"></ul>
           <ul id="furni-covers" class="furni-covers plain" aria-label="Papel de parede e piso da sala"></ul>
+          <label id="shape-row" class="shape-row small" hidden>Formato da sala
+            <select id="room-shape"></select>
+          </label>
           <div id="furni-actions" class="furni-actions" hidden>
             <span id="furni-sel-name" class="furni-sel"></span>
             <button id="furni-rotate" type="button" class="ghost">Girar</button>
