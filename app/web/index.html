@@ -135,6 +135,7 @@
       <div class="booth-controls">
         <button id="meh" class="vote meh" aria-pressed="false" data-icon="down"><span>Meh</span> <span id="meh-n" class="n">0</span></button>
         <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
+        <div class="reacts gestures" id="gestures" role="group" aria-label="Gestos"></div>
         <button id="woot" class="vote woot" aria-pressed="false" data-icon="up"><span>Curti!</span> <span id="woot-n" class="n">0</span></button>
         <button id="vote-skip" class="vote skip-vote music-only" aria-pressed="false" data-icon="skip"><span>Pular</span> <span id="vote-skip-n" class="n">0/3</span></button>
       </div>
@@ -340,6 +341,26 @@
         <p id="shop-summary" class="shop-summary"></p>
         <div id="shop-list"></div>
         <p id="shop-status" class="profile-status" role="status"></p>
+      </div>
+    </dialog>
+
+    <dialog id="member-modal" class="profile-modal member-modal" aria-labelledby="member-title">
+      <div class="profile-form">
+        <div class="profile-head">
+          <h2 id="member-title">Perfil</h2>
+          <button id="member-close" type="button" class="ghost profile-close" aria-label="Fechar">✕</button>
+        </div>
+        <div class="member-top">
+          <div id="member-char" class="member-char"></div>
+          <div>
+            <p id="member-tags" class="muted small"></p>
+            <div id="member-medal"></div>
+          </div>
+        </div>
+        <dl id="member-stats" class="member-stats"></dl>
+        <h3 class="small">Cosméticos</h3>
+        <ul id="member-items" class="member-items plain small"></ul>
+        <div id="member-actions" class="profile-actions"></div>
       </div>
     </dialog>
 

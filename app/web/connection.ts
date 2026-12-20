@@ -184,7 +184,10 @@ export class RoomConnection {
         break;
       case "moved": {
         const m = this.members.get(msg.memberId);
-        if (m) Object.assign(m, { fromX: msg.fromX, fromY: msg.fromY, x: msg.x, y: msg.y, t0: msg.t0 });
+        if (m) {
+          Object.assign(m, { fromX: msg.fromX, fromY: msg.fromY, x: msg.x, y: msg.y, t0: msg.t0 });
+          delete m.pose; // andar levanta (o servidor faz o mesmo)
+        }
         break;
       }
       case "playlist":

@@ -48,6 +48,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-16 | Placar da noite por sala e ranking do servidor (semana, DJ da semana, todos os tempos), com opção de ficar de fora e sem prêmio por posição ([ADR 0013](docs/adr/0013-placar-e-ranking.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu que a sala sobreviva ao reinício do servidor: salas guardadas no mesmo SQLite, reconexão automática no mesmo link ([ADR 0014](docs/adr/0014-sala-que-sobrevive-ao-reinicio.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu ranking obrigatório de curtidas recebidas com medalhas fixas 10, 50, 100, 500, 1000, 5000…: curtida = woot de outra pessoa na faixa (DJ ou pedido), guardada no perfil; DJ da semana passa a contar curtidas ([ADR 0015](docs/adr/0015-curtidas-e-medalhas.md), PROPOSTA até o merge). |
+| 2026-12-20 | Igor pediu gestos (dançar, acenar, sentar) e perfil ao clicar no bicho de alguém ([ADR 0017](docs/adr/0017-gestos-e-perfil-ao-clicar.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu quarto próprio com lista de salas abertas: um quarto por perfil salvo, mesmo link sempre, sala só entra na lista se o dono marcar ([ADR 0018](docs/adr/0018-quarto-proprio-e-salas-abertas.md), PROPOSTA até o merge). |
 
 Pendências abertas: resposta da Kick sobre os termos (Kick fora até lá); leitura do Twitch Developer
