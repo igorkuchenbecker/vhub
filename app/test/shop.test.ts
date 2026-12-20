@@ -15,7 +15,7 @@ describe("compra", () => {
     expect(db.buy(id, "party-hat", 1)).toEqual({ ok: false, reason: "points" });
     db.saveXp(id, snap(150), 1);
     expect(db.buy(id, "party-hat", 2)).toEqual({ ok: true });
-    expect(db.wallet(id)).toEqual({ xp: 150, points: 50, owned: ["party-hat"] });
+    expect(db.wallet(id)).toEqual({ xp: 150, points: 50, owned: ["party-hat"], furni: [] });
     expect(db.buy(id, "party-hat", 3)).toEqual({ ok: false, reason: "owned" });
     // Asas de morcego (raro): nível 5 = 851 XP.
     db.saveXp(id, snap(800), 4);

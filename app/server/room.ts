@@ -1,6 +1,6 @@
 // Regras de uma sala do vhub. Puro: sem rede e sem relógio implícito (o `now` vem de fora),
 // para ser testável. Cada operação devolve as mensagens que o servidor deve enviar.
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   DEFAULT_SKIP_VOTE,
   MAX_PAUSE_MS,
@@ -26,7 +26,19 @@ import {
   type Track,
 } from "../shared/protocol.ts";
 import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
-import { clampDestination, positionAt } from "../shared/space.ts";
+import { findPath, GRID, inGrid, walkAt, type Tile } from "../shared/iso.ts";
+import {
+  canPlace,
+  floorMap,
+  FURNI_BY_KIND,
+  MAX_FURNI_PER_OWNER_IN_ROOM,
+  MAX_FURNI_PER_ROOM,
+  tileKey,
+  walkable,
+  type FurniKind,
+  type PlacedFurni,
+  type StoredFurni,
+} from "../shared/furniture.ts";
 import {
   cleanChat,
   cleanProfile,
@@ -80,6 +92,27 @@ interface Seat {
   xp: SeatXp;
   /** Cosméticos comprados (ADR 0012); só eles podem ser equipados. */
   owned: Set<string>;
+  /** Perfil salvo de quem está na vaga (ADR 0011): dono dos móveis que colocar (ADR 0016). */
+  profileId?: string;
+}
+
+/**
+ * Inventário de móveis (ADR 0016), guardado no SQLite dos perfis. A sala só pede para marcar um item
+ * como colocado nela ou devolvê-lo; quem implementa é o ProfileStore.
+ */
+export interface FurniBank {
+  /** Tipo do item, se ele é deste perfil e está guardado (fora de qualquer sala). */
+  peek(itemId: string, profileId: string): FurniKind | null;
+  /** Marca o item como colocado nesta sala. false se ele mudou de dono ou já saiu do inventário. */
+  claim(itemId: string, profileId: string, roomId: string): boolean;
+  /** Devolve o item ao inventário do dono. */
+  release(itemId: string): void;
+  list(profileId: string): StoredFurni[];
+}
+
+/** Etiqueta pública do perfil: resumo do id, que não deixa voltar a ele. */
+export function profileTag(profileId: string): string {
+  return createHash("sha256").update(`vhub-tag:${profileId}`).digest("hex").slice(0, 12);
 }
 
 /** Uma vaga como fica guardada no disco (ADR 0014). */
@@ -89,6 +122,7 @@ export interface SeatSnapshot {
   playlist: Track[];
   owned: string[];
   xp: XpSnapshot;
+  profileId?: string;
 }
 
 /**
@@ -112,6 +146,8 @@ export interface RoomSnapshot {
   skipVote: SkipVoteSettings;
   kicked: string[];
   seats: SeatSnapshot[];
+  /** Móveis colocados (ADR 0016). Ausente em salas guardadas antes da sala isométrica. */
+  furni?: PlacedFurni[];
   /** ADR 0018 (opcionais: salas guardadas antes disso voltam sem nome e fora da lista). */
   name?: string;
   listed?: boolean;
@@ -131,6 +167,8 @@ export interface RoomOptions {
   random?: () => number;
   /** Encurta os tempos do XP (1/30: 5 min viram 10 s), para testar. Padrão 1. */
   xpScale?: number;
+  /** Inventário de móveis (ADR 0016). Sem ele, não dá para colocar móveis (só mexer nos que já estão). */
+  bank?: FurniBank;
   /** Quarto de um perfil (ADR 0018), com nome e lista guardados no perfil. */
   home?: boolean;
   name?: string;
@@ -151,7 +189,7 @@ export function sameSecret(given: unknown, expected: string): boolean {
 
 /** Ações que contam como "fez algo na sala" para o XP de tempo. */
 const ACTIVE_ACTIONS: ReadonlySet<string> = new Set([
-  "chat", "react", "gesture", "move", "vote", "vote-skip", "vote-request", "request-track", "join-djs", "append-track", "append-tracks",
+  "chat", "react", "gesture", "move", "place-furni", "move-furni", "vote", "vote-skip", "vote-request", "request-track", "join-djs", "append-track", "append-tracks",
 ]);
 
 export class Room {
@@ -162,8 +200,11 @@ export class Room {
   private readonly catalog: ReadonlyMap<string, LocalTrackInfo>;
   private readonly random: () => number;
   private readonly xpScale: number;
+  private readonly bank: FurniBank | undefined;
 
   private version = 0;
+  /** Móveis colocados na sala, por id (ADR 0016). */
+  private furni = new Map<string, PlacedFurni>();
   private playback: Playback | null = null;
   private djQueue: string[] = [];
   private requests: SongRequest[] = [];
@@ -191,6 +232,7 @@ export class Room {
     this.catalog = opts.catalog;
     this.random = opts.random ?? Math.random;
     this.xpScale = opts.xpScale ?? 1;
+    this.bank = opts.bank;
     this.lastActive = now;
     this.home = opts.home ?? false;
     this.name = cleanRoomName(opts.name);
@@ -226,7 +268,9 @@ export class Room {
         playlist: s.playlist.map((t) => ({ ...t })),
         owned: [...s.owned],
         xp: s.xp.snapshot(),
+        ...(s.profileId ? { profileId: s.profileId } : {}),
       })),
+      furni: this.furniList(),
     };
   }
 
@@ -235,7 +279,7 @@ export class Room {
    * reconectar nesse prazo (o navegador tenta sozinho) volta ao mesmo lugar, na mesma vez da fila.
    * A faixa continua no mesmo relógio, como se o servidor não tivesse parado.
    */
-  static restore(snap: RoomSnapshot, opts: Pick<RoomOptions, "catalog" | "random" | "xpScale">, now: number, grace = RESTART_GRACE): Room {
+  static restore(snap: RoomSnapshot, opts: Pick<RoomOptions, "catalog" | "random" | "xpScale" | "bank">, now: number, grace = RESTART_GRACE): Room {
     const room = new Room({ id: snap.id, kind: snap.kind, code: snap.code, ownerKey: snap.ownerKey, home: snap.home === true, name: snap.name, listed: snap.listed === true, ...opts }, now);
     room.version = snap.version + 1;
     room.playback = snap.playback;
@@ -247,10 +291,14 @@ export class Room {
     room.skipVotes = new Set(snap.skipVotes);
     room.skipVote = { ...snap.skipVote };
     room.kicked = new Set(snap.kicked);
+    for (const f of snap.furni ?? []) {
+      if (FURNI_BY_KIND.has(f.kind) && canPlace(floorMap(room.furni.values()), f.kind, f.x, f.y, f.rot)) room.furni.set(f.id, { ...f });
+    }
     for (const s of snap.seats) {
       const xp = new SeatXp(now, room.xpScale);
       xp.restore(s.xp);
       const member: Member = { ...s.member, status: "away", xp: xp.total };
+      room.settle(member);
       room.seats.set(member.id, {
         member,
         resumeKey: s.resumeKey,
@@ -260,6 +308,7 @@ export class Room {
         limits: makeLimiters(),
         xp,
         owned: new Set(s.owned),
+        ...(s.profileId ? { profileId: s.profileId } : {}),
       });
     }
     return room;
@@ -306,6 +355,24 @@ export class Room {
   member(id: string): Member | undefined {
     const s = this.seats.get(id);
     return s ? { ...s.member } : undefined;
+  }
+
+  furniList(): PlacedFurni[] {
+    return [...this.furni.values()].map((f) => ({ ...f }));
+  }
+
+  /**
+   * Depois de um reinício (ADR 0016): fica só com os móveis que o banco diz que estão nesta sala.
+   * Devolve a lista nova para todos, se algo saiu.
+   */
+  keepFurni(ids: ReadonlySet<string>): Out[] {
+    let changed = false;
+    for (const id of [...this.furni.keys()]) {
+      if (ids.has(id)) continue;
+      this.furni.delete(id);
+      changed = true;
+    }
+    return changed ? [this.furniOut()] : [];
   }
 
   playlist(id: string): Track[] {
@@ -373,6 +440,7 @@ export class Room {
       members: this.members(),
       playlist: this.playlist(memberId),
       ...(s.member.role === "owner" ? { code: this.code } : {}),
+      furni: this.furniList(),
     };
   }
 
@@ -386,6 +454,8 @@ export class Room {
     owned: ReadonlySet<string> = new Set(),
     /** Curtidas já guardadas no perfil (ADR 0015). */
     likes = 0,
+    /** Perfil salvo (ADR 0011): dono dos móveis que a pessoa colocar (ADR 0016). */
+    profileId?: string,
   ): JoinResult {
     this.lastActive = now;
     if (resume && this.kicked.has(resume.memberId)) return { ok: false, reason: "kicked" };
@@ -417,10 +487,11 @@ export class Room {
       xp: 0,
     };
     if (likes > 0) member.likes = likes;
+    if (profileId) member.tag = profileTag(profileId);
     delete member.equipped;
     const equipped = cleanEquipped(profile.equipped, owned);
     if (Object.keys(equipped).length) member.equipped = equipped;
-    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awayUntil: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale), owned: new Set(owned) });
+    this.seats.set(id, { member, resumeKey: newSecret(), connected: true, awayUntil: 0, playlist: [], limits: makeLimiters(), xp: new SeatXp(now, this.xpScale), owned: new Set(owned), ...(profileId ? { profileId } : {}) });
     return { ok: true, memberId: id, resumed: false, out: [{ to: null, except: id, msg: { type: "member-joined", member: { ...member } } }] };
   }
 
@@ -718,16 +789,66 @@ export class Room {
         return { out: [{ to: null, msg: { type: "chat", memberId, text, at: now } }], disconnect: [] };
       }
       case "move": {
-        const dest = clampDestination(action.x, action.y);
-        if (!dest) return reject("invalid");
-        const from = positionAt({ x: me.fromX, y: me.fromY }, me, me.t0, now);
-        me.fromX = Math.round(from.x);
-        me.fromY = Math.round(from.y);
+        if (typeof action.x !== "number" || typeof action.y !== "number" || !Number.isFinite(action.x) || !Number.isFinite(action.y)) return reject("invalid");
+        // Parte de onde a pessoa está agora (pode ser o meio de um passo) e segue o caminho pela grade.
+        const at = walkAt({ x: me.fromX, y: me.fromY }, me.path, me, me.t0, now);
+        const from = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+        const map = floorMap(this.furni.values());
+        const busySeats = new Set<number>();
+        for (const s of this.seats.values()) if (s.member.id !== memberId && s.member.sitting) busySeats.add(tileKey(s.member.x, s.member.y));
+        const path = findPath(from, { x: action.x, y: action.y }, (x, y) => walkable(map, x, y), (x, y) => walkable(map, x, y) && !busySeats.has(tileKey(x, y)));
+        if (!path) return reject("invalid");
+        const dest = path[path.length - 1] ?? { x: Math.round(from.x), y: Math.round(from.y) };
+        me.fromX = from.x;
+        me.fromY = from.y;
         me.t0 = now;
         me.x = dest.x;
         me.y = dest.y;
-        delete me.pose; // andar levanta quem estava sentado ou dançando
-        return { out: [{ to: null, msg: { type: "moved", memberId, fromX: me.fromX, fromY: me.fromY, x: me.x, y: me.y, t0: now } }], disconnect: [] };
+        delete me.pose; // andar levanta quem estava sentado no chão ou dançando (gestos, ADR 0017)
+        me.path = path;
+        const seatHere = map.seats.get(tileKey(dest.x, dest.y));
+        if (seatHere && !busySeats.has(tileKey(dest.x, dest.y))) me.sitting = seatHere.id;
+        else delete me.sitting;
+        const msg: ServerMessage = { type: "moved", memberId, fromX: me.fromX, fromY: me.fromY, x: me.x, y: me.y, t0: now, path, ...(me.sitting ? { sitting: me.sitting } : {}) };
+        return { out: [{ to: null, msg }], disconnect: [] };
+      }
+      case "place-furni": {
+        if (!this.bank) return reject("unavailable");
+        if (!seat.profileId || !me.tag) return reject("forbidden");
+        const { itemId, x, y, rot } = action;
+        if (typeof itemId !== "string" || itemId.length > 64 || !inGrid(x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
+        if (this.furni.size >= MAX_FURNI_PER_ROOM || this.furni.has(itemId)) return reject("invalid");
+        if ([...this.furni.values()].filter((f) => f.owner === me.tag).length >= MAX_FURNI_PER_OWNER_IN_ROOM) return reject("invalid");
+        const kind = this.bank.peek(itemId, seat.profileId);
+        if (!kind) return reject("forbidden");
+        if (!canPlace(floorMap(this.furni.values()), kind, x, y, rot)) return reject("invalid");
+        if (!this.bank.claim(itemId, seat.profileId, this.id)) return reject("forbidden");
+        this.furni.set(itemId, { id: itemId, kind, owner: me.tag, ownerName: me.name, x, y, rot });
+        return { out: [this.furniOut(), ...this.inventoryOut(me.tag)], disconnect: [] };
+      }
+      case "move-furni": {
+        const f = typeof action.furniId === "string" ? this.furni.get(action.furniId) : undefined;
+        if (!f) return reject("invalid");
+        if (f.owner !== me.tag && !isMod) return reject("forbidden");
+        const { x, y, rot } = action;
+        if (!inGrid(x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
+        if (!canPlace(floorMap(this.furni.values(), f.id), f.kind, x, y, rot)) return reject("invalid");
+        const out: Out[] = [];
+        if (f.x !== x || f.y !== y || f.rot !== rot) this.standUp(f.id, out);
+        Object.assign(f, { x, y, rot });
+        out.push(this.furniOut());
+        return { out, disconnect: [] };
+      }
+      case "pickup-furni": {
+        const f = typeof action.furniId === "string" ? this.furni.get(action.furniId) : undefined;
+        if (!f) return reject("invalid");
+        if (f.owner !== me.tag && !isMod) return reject("forbidden");
+        this.furni.delete(f.id);
+        this.bank?.release(f.id);
+        const out: Out[] = [];
+        this.standUp(f.id, out);
+        out.push(this.furniOut(), ...this.inventoryOut(f.owner));
+        return { out, disconnect: [] };
       }
       case "status": {
         if (action.status !== "listening" && action.status !== "away" && action.status !== "cant-play") return reject("invalid");
@@ -1037,12 +1158,56 @@ export class Room {
     }
   }
 
-  private spawnPoint(): { x: number; y: number } {
-    for (let i = 0; i < 20; i++) {
-      const p = clampDestination(120 + this.random() * 720, 190 + this.random() * 170);
-      if (p) return p;
+  /** Ladrilho livre para quem chega: na metade da frente da sala, longe da cabine. */
+  private spawnPoint(): Tile {
+    const map = floorMap(this.furni.values());
+    for (let i = 0; i < 40; i++) {
+      const x = Math.floor(this.random() * GRID.cols);
+      const y = Math.floor(this.random() * GRID.rows);
+      if (x + y >= 8 && walkable(map, x, y) && !map.seats.has(tileKey(x, y))) return { x, y };
     }
-    return { x: 480, y: 300 };
+    for (let y = GRID.rows - 1; y >= 0; y--) for (let x = GRID.cols - 1; x >= 0; x--) if (walkable(map, x, y)) return { x, y };
+    return { x: GRID.cols - 1, y: GRID.rows - 1 };
+  }
+
+  /** Quem estava fora da grade (sala guardada antes da sala isométrica) ou num lugar ocupado vai para um ladrilho livre. */
+  private settle(m: Member): void {
+    const map = floorMap(this.furni.values());
+    const sat = m.sitting ? this.furni.get(m.sitting) : undefined;
+    if (inGrid(m.x, m.y) && walkable(map, m.x, m.y) && (!m.sitting || (sat && map.seats.get(tileKey(m.x, m.y))?.id === sat.id))) {
+      if (!sat) delete m.sitting;
+    } else {
+      const p = this.spawnPoint();
+      m.x = p.x;
+      m.y = p.y;
+      delete m.sitting;
+    }
+    m.fromX = m.x;
+    m.fromY = m.y;
+    delete m.path;
+  }
+
+  /** Quem estava sentado neste móvel levanta (ele mudou de lugar ou foi guardado). */
+  private standUp(furniId: string, out: Out[]): void {
+    for (const s of this.seats.values()) {
+      if (s.member.sitting !== furniId) continue;
+      delete s.member.sitting;
+      out.push(this.memberOut(s.member));
+    }
+  }
+
+  private furniOut(): Out {
+    return { to: null, msg: { type: "furni", furni: this.furniList() } };
+  }
+
+  /** Inventário atualizado para quem é dono (pelas vagas com essa etiqueta nesta sala). */
+  private inventoryOut(tag: string): Out[] {
+    if (!this.bank) return [];
+    const out: Out[] = [];
+    for (const s of this.seats.values()) {
+      if (s.profileId && s.member.tag === tag) out.push({ to: s.member.id, msg: { type: "inventory", furni: this.bank.list(s.profileId) } });
+    }
+    return out;
   }
 
   /** Registra XP já calculado por SeatXp: avisa quem ganhou e atualiza o membro para todos. */

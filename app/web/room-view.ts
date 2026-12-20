@@ -15,7 +15,8 @@ import {
   type ServerMessage,
   type Status,
 } from "../shared/protocol.ts";
-import { clampDestination, DEFAULT_BOUNDS, positionAt, separate } from "../shared/space.ts";
+import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type Tile } from "../shared/iso.ts";
+import { FURNI_BY_KIND, furniDepth, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
@@ -27,7 +28,9 @@ import { mountMemberCard } from "./member-card.ts";
 import { mountRanking } from "./ranking.ts";
 import { medalBadge } from "./medal.ts";
 import { medalFor, medalLabel } from "../shared/medals.ts";
-import { buildScene, DJ_SPOT } from "./scene-art.ts";
+import { buildScene, DJ_SPOT, tilePoints } from "./scene-art.ts";
+import { drawFurni } from "./furni-art.ts";
+import { mountFurniEditor } from "./furni-editor.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
 import { mountTrackQueue } from "./track-queue.ts";
 import { wrapBubble } from "./speech.ts";
@@ -39,7 +42,7 @@ const $ = <T extends Element = HTMLElement>(id: string) => document.getElementBy
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STATUS_PT: Record<Status, string> = { listening: "ouvindo", away: "caiu, voltando", "cant-play": "não consegue tocar" };
 
-const TABS = ["chat", "dj", "live", "people"] as const;
+const TABS = ["chat", "dj", "live", "people", "furni"] as const;
 type Tab = (typeof TABS)[number];
 
 interface Avatar {
@@ -48,9 +51,11 @@ interface Avatar {
   /** Grupo espelhado quando o personagem anda para a esquerda. */
   flip: SVGGElement;
   key: string;
-  /** Posição desenhada (já afastada dos vizinhos e suavizada). */
+  /** Posição desenhada, em ladrilhos (já afastada dos vizinhos e suavizada). */
   x: number;
   y: number;
+  /** Profundidade para a ordem de desenho (x + y; sentado: logo à frente do assento). */
+  depth: number;
   facing: 1 | -1;
   /** Reação em andamento (classe react-*) e até quando ela dura (Date.now()). */
   reaction?: { kind: string; until: number };
@@ -77,6 +82,10 @@ interface Bubble {
 
 /** Distância (sem escala) entre os pés e a ponta do balão: acima das orelhas e dos fones. */
 const BUBBLE_LIFT = 80;
+/** Tamanho dos bichos na sala isométrica (todos iguais: a vista isométrica não tem perspectiva). */
+const CHAR_SCALE = 1.15;
+/** Quanto quem senta desce para ficar no assento (pixels da cena). */
+const SIT_DROP = 4;
 /** Hooks para os PRs seguintes (player de música e de live) reagirem à sala. */
 export interface RoomHooks {
   onRoomChange?(conn: RoomConnection): void;
@@ -107,7 +116,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const onQueueMessage = kind === "music" ? mountTrackQueue(conn) : undefined;
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
   profilePanel = mountProfilePanel(conn);
-  const shop = mountShop(conn);
+  // Comprou um móvel: o painel "Móveis" já mostra (o inventário veio na resposta da compra).
+  const shop = mountShop(conn, { onFurni: () => editor.onMessage({ type: "inventory", furni: conn.inventory }) });
   const trade = mountTrade(conn, (text) => systemLine(text));
   const memberCard = mountMemberCard(conn, (id) => trade.start(id));
   const gestures = mountGestures(conn, $("gestures"));
@@ -115,6 +125,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
+  const editor = mountFurniEditor(conn, { openShop: () => shop.open(), showTab: (on) => selectTab(on ? "furni" : "chat") });
+  /** Móveis desenhados, por id; `key` muda quando o móvel muda de lugar ou gira. */
+  const furniNodes = new Map<string, { node: SVGGElement; key: string; depth: number }>();
 
   document.title = kind === "live" ? "vhub · sala de live" : "vhub · sala de música";
   $("app").classList.toggle("live", kind === "live");
@@ -150,6 +163,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   }
 
   function renderAll(): void {
+    renderFurni();
     renderAvatars();
     renderTop();
     renderXp();
@@ -258,6 +272,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
           key,
           x: prev ? prev.x : m.x,
           y: prev ? prev.y : m.y,
+          depth: prev ? prev.depth : m.x + m.y,
           facing: prev ? prev.facing : 1,
           reaction: prev?.reaction,
         };
@@ -271,6 +286,33 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         a.node.remove();
         avatars.delete(id);
       }
+    }
+  }
+
+  /** Móveis da sala: tapetes numa camada embaixo de tudo; o resto entra na multidão, por profundidade. */
+  function renderFurni(): void {
+    const rugs = $<SVGGElement>("rugs");
+    const crowd = $<SVGGElement>("crowd");
+    const seen = new Set<string>();
+    for (const f of conn.furni) {
+      seen.add(f.id);
+      const key = `${f.kind}|${f.x}|${f.y}|${f.rot}`;
+      const old = furniNodes.get(f.id);
+      if (old?.key === key) continue;
+      old?.node.remove();
+      const node = drawFurni(f);
+      node.setAttribute("data-furni", f.id);
+      const title = document.createElementNS(NS, "title");
+      title.textContent = `${FURNI_BY_KIND.get(f.kind)?.name ?? f.kind} de ${f.ownerName}`; // texto, nunca HTML
+      node.prepend(title);
+      (FURNI_BY_KIND.get(f.kind)?.flat ? rugs : crowd).append(node);
+      furniNodes.set(f.id, { node, key, depth: furniDepth(f) });
+      needSort = true;
+    }
+    for (const [id, f] of furniNodes) {
+      if (seen.has(id)) continue;
+      f.node.remove();
+      furniNodes.delete(id);
     }
   }
 
@@ -585,16 +627,18 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         const vote = v.woot.includes(m.id) ? ", curtindo" : v.meh.includes(m.id) ? ", achou meh" : "";
         const pb = conn.room?.playback;
         const dj = pb?.djId === m.id ? ", está na cabine de DJ" : pb?.request?.by === m.id ? ", pediu a faixa que está tocando" : "";
-        li.textContent = `${m.name} (${SPECIES_PT[m.species]}), ${regionName(m.x, m.y)}, ${STATUS_PT[m.status]}${vote}${dj}`;
+        li.textContent = `${m.name} (${SPECIES_PT[m.species]}), ${regionName(m)}, ${STATUS_PT[m.status]}${vote}${dj}`;
         return li;
       }),
     );
   }
 
-  function regionName(x: number, y: number): string {
-    if (y < 150 && x > 300 && x < 660) return "perto da cabine";
-    if (y > 300 && x < 300) return "perto do sofá";
-    return "na pista";
+  function regionName(m: Member): string {
+    const seat = m.sitting ? conn.furni.find((f) => f.id === m.sitting) : undefined;
+    if (seat) return `sentado em: ${FURNI_BY_KIND.get(seat.kind)?.name ?? "um móvel"}`;
+    if (m.x + m.y <= 5) return "perto da cabine";
+    if (m.x >= 5 && m.x <= 8 && m.y >= 5 && m.y <= 8) return "na pista de dança";
+    return "na sala";
   }
 
   function chatLine(memberId: string, m: Member | undefined, text: string): void {
@@ -633,6 +677,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       $(t === "chat" ? "chat-panel" : `${t}-panel`).hidden = !on;
     }
     if (tab === "chat") $("tab-chat").querySelector(".badge")?.remove();
+    editor.setOpen(tab === "furni"); // aba Móveis aberta = clicar na sala decora
   }
 
   function markUnread(): void {
@@ -787,16 +832,18 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     if (!b) return;
     let x: number, y: number, scale: number;
     const a = avatars.get(id);
-    if (conn.room?.playback?.djId === id) [x, y, scale] = [480, 98, 1.25];
-    else if (a && conn.members.has(id)) [x, y, scale] = [a.x, a.y, 1.25 + 0.55 * (a.y / DEFAULT_BOUNDS.height)];
-    else {
+    if (conn.room?.playback?.djId === id) [x, y, scale] = [DJ_SPOT.x, DJ_SPOT.y, DJ_SPOT.scale];
+    else if (a && conn.members.has(id)) {
+      const p = toScreen(a.x, a.y);
+      [x, y, scale] = [p.x, p.y, CHAR_SCALE];
+    } else {
       clearTimeout(b.timer);
       b.node.remove();
       bubbles.delete(id);
       return;
     }
     const half = (b.width / 2) * scale;
-    const cx = Math.min(Math.max(x, half + 4), DEFAULT_BOUNDS.width - half - 4);
+    const cx = Math.min(Math.max(x, half + 4), 960 - half - 4);
     const shift = Math.round(((cx - x) / scale) * 10) / 10;
     if (shift !== b.shift) {
       b.shift = shift;
@@ -815,6 +862,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const profileHandled = profilePanel?.onMessage(msg) ?? false;
     if (trade.onMessage(msg)) return;
     shop.onMessage(msg);
+    if (msg.type === "furni") renderFurni();
+    editor.onMessage(msg);
     switch (msg.type) {
       case "welcome":
         prevVotes = msg.room.votes;
@@ -860,6 +909,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         break;
       case "moved":
       case "pong":
+      case "furni":
+      case "inventory":
         return;
       case "rejected": {
         if (profileHandled) return;
@@ -890,9 +941,10 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const djId = conn.room?.playback?.djId ?? null;
     const playing = Boolean(conn.room?.playback && !conn.room.playback.paused);
     const nowMs = Date.now();
-    // 1) onde cada um está pela regra do servidor; 2) afasta quem se sobrepõe; 3) suaviza.
+    // 1) onde cada um está pelo caminho do servidor; 2) afasta quem divide o ladrilho; 3) suaviza.
     const raw: { id: string; x: number; y: number }[] = [];
-    const moving = new Map<string, number>();
+    const walking = new Map<string, { dx: number; dy: number }>();
+    const seated = new Map<string, PlacedFurni>();
     for (const a of avatars.values()) {
       const m = conn.members.get(a.id);
       if (!m) continue;
@@ -900,97 +952,139 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const display = a.id === djId ? "none" : "";
       if (a.node.style.display !== display) a.node.style.display = display;
       if (display) continue;
-      const p = reducedMotion ? { x: m.x, y: m.y } : positionAt({ x: m.fromX, y: m.fromY }, m, m.t0, serverNow);
-      raw.push({ id: a.id, ...p });
-      if (Math.hypot(m.x - p.x, m.y - p.y) > 0.5) moving.set(a.id, m.x - m.fromX);
+      const p = reducedMotion ? { x: m.x, y: m.y, dx: 0, dy: 0 } : walkAt({ x: m.fromX, y: m.fromY }, m.path, m, m.t0, serverNow);
+      if (p.dx || p.dy) walking.set(a.id, { dx: p.dx, dy: p.dy });
+      const seat = !walking.has(a.id) && m.sitting ? conn.furni.find((f) => f.id === m.sitting) : undefined;
+      if (seat) seated.set(a.id, seat);
+      raw.push({ id: a.id, x: p.x, y: p.y });
     }
-    const spread = separate(raw);
+    // Sentados ficam exatamente no assento; só quem está de pé é afastado.
+    const spread = separate(raw.filter((r) => !seated.has(r.id)));
     let reorder = false;
     for (const r of raw) {
       const a = avatars.get(r.id)!;
       const m = conn.members.get(r.id)!;
-      const t = spread.get(r.id)!;
-      const k = reducedMotion ? 1 : 0.25;
-      const prevY = a.y;
+      const t = spread.get(r.id) ?? r;
+      const k = reducedMotion ? 1 : 0.3;
       a.x += (t.x - a.x) * k;
       a.y += (t.y - a.y) * k;
-      if (Math.abs(t.x - a.x) < 0.05) a.x = t.x;
-      if (Math.abs(t.y - a.y) < 0.05) a.y = t.y;
-      const scale = 1.25 + 0.55 * (a.y / DEFAULT_BOUNDS.height); // perspectiva simples
-      a.node.setAttribute("transform", `translate(${a.x.toFixed(2)} ${a.y.toFixed(2)}) scale(${scale.toFixed(3)})`);
-      if (Math.round(prevY) !== Math.round(a.y)) reorder = true;
-      const dx = moving.get(r.id);
-      if (dx !== undefined && Math.abs(dx) > 2) {
-        const facing = dx < 0 ? -1 : 1;
-        if (facing !== a.facing) {
-          a.facing = facing;
-          a.flip.setAttribute("transform", facing < 0 ? "scale(-1 1)" : "");
-        }
+      if (Math.abs(t.x - a.x) < 0.002) a.x = t.x;
+      if (Math.abs(t.y - a.y) < 0.002) a.y = t.y;
+      const seat = seated.get(r.id);
+      const sp = toScreen(a.x, a.y);
+      const tr = `translate(${sp.x.toFixed(1)} ${(sp.y + (seat ? SIT_DROP : 0)).toFixed(1)}) scale(${CHAR_SCALE})`;
+      if (a.node.getAttribute("transform") !== tr) a.node.setAttribute("transform", tr);
+      const depth = seat ? furniDepth(seat) + 0.1 : a.x + a.y + 0.05;
+      if (Math.abs(depth - a.depth) > 0.01) {
+        a.depth = depth;
+        reorder = true;
+      }
+      // Na tela isométrica, andar em +x vai para a direita e em +y para a esquerda.
+      const step = walking.get(r.id);
+      const screenDx = step ? step.dx - step.dy : 0;
+      const facing: 1 | -1 = seat ? seatFacing(seat.rot) : screenDx < 0 ? -1 : screenDx > 0 ? 1 : a.facing;
+      if (facing !== a.facing) {
+        a.facing = facing;
+        a.flip.setAttribute("transform", facing < 0 ? "scale(-1 1)" : "");
       }
       if (a.reaction && a.reaction.until <= nowMs) a.reaction = undefined;
       // Com música tocando, todo mundo na pista balança a cabeça; quem curtiu dança; quem reagiu faz a reação;
       // quem escolheu dançar ou sentar (gesto) fica assim até andar.
-      const mood = dx !== undefined ? "walking"
+      const mood = step ? "walking"
         : a.reaction ? `react-${a.reaction.kind}`
         : m.pose ? `pose-${m.pose}`
         : v.woot.includes(a.id) ? "dancing"
         : v.meh.includes(a.id) ? "meh"
         : playing && m.status !== "away" ? "grooving" : "";
-      const cls = [a.id === conn.memberId ? "me" : "", m.status === "away" ? "away" : "", mood].filter(Boolean).join(" ");
+      const cls = [a.id === conn.memberId ? "me" : "", m.status === "away" ? "away" : "", seat ? "sitting" : "", mood].filter(Boolean).join(" ");
       if (a.node.getAttribute("class") !== cls) a.node.setAttribute("class", cls);
     }
     for (const id of bubbles.keys()) placeBubble(id);
     if (reorder || needSort) {
       needSort = false;
-      // Quem está mais embaixo na tela é desenhado por cima.
+      // Quem está mais à frente na grade (maior x + y) é desenhado por cima; móveis e bichos juntos.
       const crowd = $<SVGGElement>("crowd");
-      const items: { y: number; node: SVGGElement }[] = [...avatars.values()].map((a) => ({ y: a.y, node: a.node }));
-      items.sort((x, y) => x.y - y.y).forEach((it) => crowd.append(it.node));
+      const items: { depth: number; node: SVGGElement }[] = [
+        ...[...furniNodes.values()].filter((f) => f.node.parentNode === crowd).map((f) => ({ depth: f.depth, node: f.node })),
+        ...[...avatars.values()].map((a) => ({ depth: a.depth, node: a.node })),
+      ];
+      items.sort((x, y) => x.depth - y.depth).forEach((it) => crowd.append(it.node));
     }
     requestAnimationFrame(frame);
   }
 
   // ---------- controles ----------
   function moveTo(x: number, y: number): void {
-    const d = clampDestination(x, y);
-    if (!d) return;
-    conn.act({ type: "move", x: d.x, y: d.y });
+    const t = nearestTile(x, y);
+    conn.act({ type: "move", x: t.x, y: t.y });
     if (reducedMotion) return;
-    // Marca no chão mostrando para onde você vai.
-    const mark = document.createElementNS(NS, "ellipse");
+    // Marca no ladrilho mostrando para onde você vai.
+    const mark = document.createElementNS(NS, "polygon");
     mark.setAttribute("class", "move-mark");
-    mark.setAttribute("cx", String(d.x));
-    mark.setAttribute("cy", String(d.y));
-    mark.setAttribute("rx", "22");
-    mark.setAttribute("ry", "8");
+    mark.setAttribute("points", tilePoints(t.x, t.y, 0, 0.08));
     $<SVGGElement>("marks").append(mark);
     setTimeout(() => mark.remove(), 700);
   }
 
+  /** Ladrilho sob o ponteiro (null fora da grade). */
+  function tileAt(ev: MouseEvent): Tile | null {
+    const pt = sceneSvg.createSVGPoint();
+    pt.x = ev.clientX;
+    pt.y = ev.clientY;
+    const p = pt.matrixTransform(sceneSvg.getScreenCTM()!.inverse());
+    const f = fromScreen(p.x, p.y);
+    const t = { x: Math.round(f.x), y: Math.round(f.y) };
+    return inGrid(t.x, t.y) ? t : null;
+  }
+
   const scene = sceneSvg;
+  const cursor = $<SVGPolygonElement>("tile-cursor");
+  scene.addEventListener("pointermove", (ev) => {
+    const t = ev.pointerType === "touch" ? null : tileAt(ev);
+    editor.onHover(t);
+    if (!t) {
+      cursor.setAttribute("visibility", "hidden");
+      return;
+    }
+    cursor.setAttribute("points", tilePoints(t.x, t.y));
+    cursor.setAttribute("visibility", "visible");
+  });
+  scene.addEventListener("pointerleave", () => {
+    cursor.setAttribute("visibility", "hidden");
+    editor.onHover(null);
+  });
   scene.addEventListener("click", (ev) => {
-    const clicked = (ev.target as Element | null)?.closest("[data-member]");
+    const target = ev.target as Element | null;
+    if (editor.active()) {
+      editor.onSceneClick(tileAt(ev), target?.closest("[data-furni]")?.getAttribute("data-furni") ?? null);
+      return;
+    }
+    const clicked = target?.closest("[data-member]");
     if (clicked) {
       const id = clicked.getAttribute("data-member")!;
       if (id === conn.memberId) profilePanel?.open();
       else memberCard.open(id);
       return;
     }
-    const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
+    // Clique fora da grade vai para o ladrilho mais perto da borda.
+    const pt = scene.createSVGPoint();
     pt.x = ev.clientX;
     pt.y = ev.clientY;
     const p = pt.matrixTransform(scene.getScreenCTM()!.inverse());
-    moveTo(p.x, p.y);
+    const f = fromScreen(p.x, p.y); // num sofá ou pufe: anda até ele e senta
+    moveTo(f.x, f.y);
   });
   scene.addEventListener("keydown", (ev) => {
     const me = conn.me();
-    if (!me) return;
-    const step = 40;
-    const delta: Record<string, [number, number]> = { ArrowUp: [0, -step], ArrowDown: [0, step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] };
+    if (!me || editor.active()) return;
+    // Setas seguem a tela: cima = para o fundo, direita = para a direita (diagonais da grade).
+    const delta: Record<string, [number, number]> = { ArrowUp: [-1, -1], ArrowDown: [1, 1], ArrowLeft: [-1, 1], ArrowRight: [1, -1] };
     const d = delta[ev.key];
     if (!d) return;
     ev.preventDefault();
-    moveTo(me.x + d[0], me.y + d[1]);
+    const x = Math.min(Math.max(me.x + d[0], 0), GRID.cols - 1);
+    const y = Math.min(Math.max(me.y + d[1], 0), GRID.rows - 1);
+    moveTo(x, y);
   });
   $("woot").onclick = () => conn.act({ type: "vote", vote: "woot" });
   $("meh").onclick = () => conn.act({ type: "vote", vote: "meh" });

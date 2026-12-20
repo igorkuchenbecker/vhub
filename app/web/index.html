@@ -126,9 +126,12 @@
           </div>
         </div>
         <svg id="scene" viewBox="0 -380 960 820" preserveAspectRatio="xMidYMax meet" role="application" tabindex="0"
-             aria-label="Pista. Clique para andar ou use as setas do teclado.">
+             aria-label="Sala. Clique num ladrilho para andar (num sofá ou pufe, para sentar) ou use as setas do teclado.">
           <!-- Cenário montado por web/scene-art.ts -->
         </svg>
+        <!-- Atalho para a aba Móveis (decorar a sala, ADR 0016). -->
+        <button id="furni-btn" class="furni-btn" type="button" aria-pressed="false" aria-controls="furni-panel">Decorar</button>
+
       </div>
 
       <p id="player-note" class="player-note" role="status"></p>
@@ -148,6 +151,7 @@
         <button id="tab-dj" class="music-only" role="tab" aria-selected="false" aria-controls="dj-panel">Cabine</button>
         <button id="tab-live" class="live-only" role="tab" aria-selected="false" aria-controls="live-panel">Telão</button>
         <button id="tab-people" role="tab" aria-selected="false" aria-controls="people-panel">Pessoas</button>
+        <button id="tab-furni" role="tab" aria-selected="false" aria-controls="furni-panel">Móveis</button>
       </div>
       <section id="chat-panel" class="chat tab-panel" role="tabpanel" aria-labelledby="tab-chat">
         <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
@@ -278,6 +282,22 @@
               </div>
             </div>
           </div>
+        </section>
+        <!-- Decorar a sala (ADR 0016): com esta aba aberta, clicar na sala põe, gira, move e guarda móveis. -->
+        <section id="furni-panel" class="tab-panel furni-panel" role="tabpanel" aria-labelledby="tab-furni" hidden>
+          <div class="furni-head">
+            <h2>Decorar a sala</h2>
+            <button id="furni-close" type="button" class="ghost">Pronto</button>
+          </div>
+          <p id="furni-hint" class="furni-hint" role="status"></p>
+          <ul id="furni-inv" class="furni-inv plain"></ul>
+          <div id="furni-actions" class="furni-actions" hidden>
+            <span id="furni-sel-name" class="furni-sel"></span>
+            <button id="furni-rotate" type="button" class="ghost">Girar</button>
+            <button id="furni-move" type="button" class="ghost">Mover</button>
+            <button id="furni-pickup" type="button" class="ghost">Guardar</button>
+          </div>
+          <button id="furni-shop" type="button" class="ghost furni-shop">Comprar móveis na loja</button>
         </section>
       
     </aside>

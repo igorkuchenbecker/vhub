@@ -384,7 +384,7 @@ describe("social", () => {
     const { join, act } = setup();
     const a = join("Ana");
     const out = act(a, { type: "move", x: 99_999, y: 300 }, 0).out[0]!.msg;
-    expect(out).toMatchObject({ type: "moved", x: 942, y: 300 });
+    expect(out).toMatchObject({ type: "moved", fromX: 6, fromY: 6, x: 11, y: 11 }); // ladrilho mais perto, dentro da grade
     expect(rejected(act(a, { type: "move", x: Number.NaN, y: 1 }, 2_000).out)).toBe("invalid");
   });
 

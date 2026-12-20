@@ -30,6 +30,10 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 
 ## Decisões aprovadas
 
+**A partir de 2026-12-20, não acrescente linhas nesta tabela.** Cada decisão nova fica só no ADR do
+próprio PR (`docs/adr/NNNN-nome.md`, um arquivo novo por PR), e a pasta `docs/adr/` é a lista. Assim
+PRs abertos ao mesmo tempo não brigam pela última linha da tabela (ver "Como trabalhar aqui").
+
 | Data | Decisão |
 | --- | --- |
 | 2026-12-12 | Passar de Discovery para Technical Research com três PoCs descartáveis. |
@@ -48,6 +52,7 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 | 2026-12-16 | Placar da noite por sala e ranking do servidor (semana, DJ da semana, todos os tempos), com opção de ficar de fora e sem prêmio por posição ([ADR 0013](docs/adr/0013-placar-e-ranking.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu que a sala sobreviva ao reinício do servidor: salas guardadas no mesmo SQLite, reconexão automática no mesmo link ([ADR 0014](docs/adr/0014-sala-que-sobrevive-ao-reinicio.md), PROPOSTA até o merge). |
 | 2026-12-16 | Igor pediu ranking obrigatório de curtidas recebidas com medalhas fixas 10, 50, 100, 500, 1000, 5000…: curtida = woot de outra pessoa na faixa (DJ ou pedido), guardada no perfil; DJ da semana passa a contar curtidas ([ADR 0015](docs/adr/0015-curtidas-e-medalhas.md), PROPOSTA até o merge). |
+| 2026-12-20 | Igor pediu a sala em visão isométrica (pixel art, piso de ladrilhos, andar até onde clicar) junto com móveis comprados na loja, colocados na sala e onde dá para sentar; inventário de móveis no SQLite dos perfis, transferível entre perfis ([ADR 0016](docs/adr/0016-sala-isometrica-e-moveis.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu gestos (dançar, acenar, sentar) e perfil ao clicar no bicho de alguém ([ADR 0017](docs/adr/0017-gestos-e-perfil-ao-clicar.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu quarto próprio com lista de salas abertas: um quarto por perfil salvo, mesmo link sempre, sala só entra na lista se o dono marcar ([ADR 0018](docs/adr/0018-quarto-proprio-e-salas-abertas.md), PROPOSTA até o merge). |
 | 2026-12-20 | Igor pediu trocas de cosméticos e móveis entre pessoas: só itens (sem pontos), os dois confirmam, mudar a oferta desfaz as confirmações; móveis depois do ADR 0016 ([ADR 0019](docs/adr/0019-trocas.md), PROPOSTA até o merge). |
@@ -60,6 +65,11 @@ Igor (YouTube e Twitch não abrem na nuvem); leitura literal da seção III.F da
 ## Como trabalhar aqui
 
 - Mudanças por branch e pull request; nunca direto na `main`.
+- **Documentação sem conflito entre PRs:** decisão nova vai num ADR novo (não na tabela acima); guia de
+  um recurso novo vai num arquivo novo em `app/docs/recursos/` (não numa seção nova do `app/README.md`).
+  Edite os arquivos compartilhados (`AGENTS.md`, `app/README.md`) só para corrigir o que ficou errado.
+  O `.gitattributes` junta as duas versões desses arquivos num merge local (`merge=union`); o botão de
+  merge do GitHub não usa isso, então quem abre PR depois faz `git merge origin/main` antes.
 - Antes de concluir algo: `cd app && npm test && npm run typecheck` (e o mesmo em `poc/` se mexer lá).
 - Arte, músicas, fontes e imagens precisam de licença registrada. A licença do código não cobre conteúdo.
 - Referências visuais de terceiros (ex.: capturas do plug.dj) são só inspiração e não entram no repositório.

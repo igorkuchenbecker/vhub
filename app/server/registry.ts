@@ -1,6 +1,6 @@
 // Registro das salas em memória. Com um RoomStore (ADR 0014), o servidor grava e remonta as salas daqui.
 import { ROOM_KINDS, type RoomKind } from "../shared/protocol.ts";
-import { newSecret, Room, type LocalTrackInfo, type RoomSnapshot } from "./room.ts";
+import { newSecret, Room, type FurniBank, type LocalTrackInfo, type RoomSnapshot } from "./room.ts";
 
 export const MAX_ROOMS = 500;
 /** Uma sala sem ninguém conectado por este tempo (ms) é apagada. */
@@ -19,10 +19,12 @@ export class Registry {
   private byCode = new Map<string, string>();
   private readonly catalog: ReadonlyMap<string, LocalTrackInfo>;
   private readonly xpScale: number;
+  private readonly bank: FurniBank | undefined;
 
-  constructor(catalog: ReadonlyMap<string, LocalTrackInfo>, xpScale = 1) {
+  constructor(catalog: ReadonlyMap<string, LocalTrackInfo>, xpScale = 1, bank?: FurniBank) {
     this.catalog = catalog;
     this.xpScale = xpScale;
+    this.bank = bank;
   }
 
   /**
@@ -36,7 +38,7 @@ export class Registry {
     const ownerKey = home?.ownerKey ?? newSecret();
     const code = home?.code && !this.byCode.has(home.code) ? home.code : newSecret(9);
     const room = new Room(
-      { id: home?.roomId ?? newSecret(9), kind: kind as RoomKind, code, ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(home ? { home: true, name: home.name, listed: home.listed } : {}) },
+      { id: home?.roomId ?? newSecret(9), kind: kind as RoomKind, code, ownerKey, catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}), ...(home ? { home: true, name: home.name, listed: home.listed } : {}) },
       now,
     );
     this.rooms.set(room.id, room);
@@ -47,7 +49,7 @@ export class Registry {
   /** Remonta uma sala guardada antes do reinício. Ignora ids ou códigos repetidos. */
   restore(snap: RoomSnapshot, now: number): Room | null {
     if (this.rooms.has(snap.id) || this.byCode.has(snap.code) || this.rooms.size >= MAX_ROOMS) return null;
-    const room = Room.restore(snap, { catalog: this.catalog, xpScale: this.xpScale }, now);
+    const room = Room.restore(snap, { catalog: this.catalog, xpScale: this.xpScale, ...(this.bank ? { bank: this.bank } : {}) }, now);
     this.rooms.set(room.id, room);
     this.byCode.set(room.code, room.id);
     return room;

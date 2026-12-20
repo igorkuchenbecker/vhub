@@ -8,7 +8,7 @@
 //   POST /api/profile/load     {id, secret} -> {profile, xp}
 //   POST /api/profile/delete   {id, secret} -> {ok}
 //   POST /api/shop/me          {id, secret} -> {xp, points, owned}   (loja, ADR 0012)
-//   POST /api/shop/buy         {id, secret, item} -> {xp, points, owned} ou {error}
+//   POST /api/shop/buy         {id, secret, item} -> {xp, points, owned, furni} ou {error}  (item = cosmético ou móvel, ADR 0016)
 //   POST /api/ranking          {id, secret, period?, hidden?} -> {top, mine, hidden}  (ADR 0013)
 //   POST /api/home             {id, secret} -> {roomId, code, ownerKey, kind}: o quarto do perfil (ADR 0018)
 //   GET  /api/rooms/open       -> salas na lista de salas abertas [{code, kind, name, people, ...}]
@@ -115,8 +115,14 @@ const MAX_BODY = 1024;
 
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const now = opts.now ?? Date.now;
-  const registry = new Registry(opts.catalog ?? LOCAL_CATALOG, opts.xpScale);
+  const registry = new Registry(opts.catalog ?? LOCAL_CATALOG, opts.xpScale, opts.profiles);
   const restored = opts.rooms ? opts.rooms.load(now()).filter((snap) => registry.restore(snap, now())).length : 0;
+  // Móveis (ADR 0016): banco e salas guardadas podem ter divergido (sala que não voltou, gravação a
+  // cada 3 s). O banco manda: o que não bate volta para o inventário do dono.
+  if (opts.profiles) {
+    const kept = opts.profiles.reconcileFurni(new Map(registry.all().map((r) => [r.id, new Set(r.furniList().map((f) => f.id))])));
+    for (const room of registry.all()) room.keepFurni(kept.get(room.id) ?? new Set());
+  }
   function saveRooms(): void {
     if (!opts.rooms) return;
     const t = now();
@@ -293,7 +299,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (path === "/api/shop/buy") {
         const r = store.buy(id, typeof body.item === "string" ? body.item : "", now());
         if (!r.ok) {
-          const error = { item: "item não existe", owned: "você já tem este item", level: "nível ainda baixo para este item", points: "pontos insuficientes" }[r.reason];
+          const error = { item: "item não existe", owned: "você já tem este item", level: "nível ainda baixo para este item", points: "pontos insuficientes", full: "seu inventário de móveis está cheio" }[r.reason];
           return json(res, 409, { error, ...store.wallet(id) });
         }
         // A vaga em que o perfil está agora já pode equipar o item.
@@ -418,7 +424,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         // Pelo id da sala só volta quem já estava nela ou o dono; novatos precisam do link atual.
         if (!code && !room.canResume(resume) && !room.isOwnerKey(ownerKey)) return fail("link expirado");
         profileId = opts.profiles?.verify(msg.account) ?? null;
-        const r = room.join(msg.profile, now(), resume, ownerKey, profileId ? opts.profiles!.owned(profileId) : undefined, profileId ? opts.profiles!.getLikes(profileId) : 0);
+        const r = room.join(msg.profile, now(), resume, ownerKey, profileId ? opts.profiles!.owned(profileId) : undefined, profileId ? opts.profiles!.getLikes(profileId) : 0, profileId ?? undefined);
         if (!r.ok) return fail(r.reason === "full" ? "sala cheia" : "você foi removido desta sala");
         memberId = r.memberId;
         const seatKey = `${room.id}/${memberId}`;
@@ -440,6 +446,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         conns.set(memberId, ws);
         if (old && old !== ws) old.close(4000, "conectado em outra aba");
         sendNow({ ...room.welcome(memberId, now()), ...(opts.build ? { build: opts.build } : {}) });
+        if (profileId) sendNow({ type: "inventory", furni: opts.profiles!.list(profileId) });
         deliver(room, [...r.out, ...xpOut]);
         return;
       }
@@ -505,6 +512,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       sockets.delete(id);
       desks.delete(id);
       opts.rooms?.delete(id);
+      opts.profiles?.releaseRoom(id); // os móveis voltam para o inventário de cada dono
     }
     if (createLimits.size > 10_000) createLimits.clear();
     if (profileLimits.size > 10_000) profileLimits.clear();

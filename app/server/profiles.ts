@@ -8,6 +8,8 @@ import { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../shared/protocol.ts";
 import type { XpSnapshot } from "./xp.ts";
 import { COSMETIC_BY_ID } from "../shared/cosmetics.ts";
+import { FURNI_BY_KIND, MAX_FURNI_OWNED, type FurniKind, type StoredFurni } from "../shared/furniture.ts";
+import type { FurniBank } from "./room.ts";
 import { levelInfo, type XpReason } from "../shared/xp.ts";
 import { validateProfile } from "../shared/validate.ts";
 
@@ -71,7 +73,7 @@ export function weekStart(now: number): number {
   return (day - dow) * 86_400_000 + BRT_MS;
 }
 
-export class ProfileStore {
+export class ProfileStore implements FurniBank {
   private readonly db: DatabaseSync;
   private logged = 0;
 
@@ -129,6 +131,61 @@ export class ProfileStore {
         listed INTEGER NOT NULL DEFAULT 0
       );
     `);
+    // Móveis (ADR 0016): cada um é uma linha com id próprio, para poder ir de um perfil a outro
+    // (trocas). room_id NULL = guardado no inventário; senão, colocado nessa sala.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS furni_items (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        room_id TEXT,
+        bought_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS furni_items_profile ON furni_items (profile_id);
+      CREATE INDEX IF NOT EXISTS furni_items_room ON furni_items (room_id);
+    `);
+  }
+
+  // ---------- móveis (ADR 0016) ----------
+
+  /** Móveis do perfil, guardados e colocados, do mais antigo ao mais novo. */
+  list(profileId: string): StoredFurni[] {
+    const rows = this.db.prepare("SELECT id, kind, room_id FROM furni_items WHERE profile_id = ? ORDER BY bought_at, id").all(profileId) as
+      { id: string; kind: string; room_id: string | null }[];
+    return rows.filter((r) => FURNI_BY_KIND.has(r.kind)).map((r) => ({ id: r.id, kind: r.kind as FurniKind, roomId: r.room_id }));
+  }
+
+  peek(itemId: string, profileId: string): FurniKind | null {
+    const row = this.db.prepare("SELECT kind FROM furni_items WHERE id = ? AND profile_id = ? AND room_id IS NULL").get(itemId, profileId) as { kind: string } | undefined;
+    return row && FURNI_BY_KIND.has(row.kind) ? (row.kind as FurniKind) : null;
+  }
+
+  claim(itemId: string, profileId: string, roomId: string): boolean {
+    return Number(this.db.prepare("UPDATE furni_items SET room_id = ? WHERE id = ? AND profile_id = ? AND room_id IS NULL").run(roomId, itemId, profileId).changes) === 1;
+  }
+
+  release(itemId: string): void {
+    this.db.prepare("UPDATE furni_items SET room_id = NULL WHERE id = ?").run(itemId);
+  }
+
+  /** A sala acabou: tudo o que estava nela volta para o inventário de cada dono. */
+  releaseRoom(roomId: string): void {
+    this.db.prepare("UPDATE furni_items SET room_id = NULL WHERE room_id = ?").run(roomId);
+  }
+
+  /**
+   * Ao subir o servidor: cada móvel marcado numa sala que não voltou, ou que a sala não tem, volta
+   * para o inventário. Devolve, por sala, os ids que o banco confirma que estão nela.
+   */
+  reconcileFurni(rooms: ReadonlyMap<string, ReadonlySet<string>>): Map<string, Set<string>> {
+    const rows = this.db.prepare("SELECT id, room_id FROM furni_items WHERE room_id IS NOT NULL").all() as { id: string; room_id: string }[];
+    const kept = new Map<string, Set<string>>([...rooms.keys()].map((id) => [id, new Set<string>()]));
+    for (const r of rows) {
+      if (rooms.get(r.room_id)?.has(r.id)) kept.get(r.room_id)!.add(r.id);
+      else this.release(r.id);
+    }
+    return kept;
   }
 
   /** Quarto do perfil (ADR 0018): mesmo id, link e chave de dono sempre que ele voltar. */
@@ -263,10 +320,10 @@ export class ProfileStore {
   }
 
   /** Saldo da loja: 1 ponto por XP ganho, menos o que já gastou. Gastar não baixa o nível. */
-  wallet(id: string): { xp: number; points: number; owned: string[] } | null {
+  wallet(id: string): { xp: number; points: number; owned: string[]; furni: StoredFurni[] } | null {
     const row = this.db.prepare("SELECT xp, points_spent FROM profiles WHERE id = ?").get(id) as { xp: number; points_spent: number } | undefined;
     if (!row) return null;
-    return { xp: Number(row.xp), points: Number(row.xp) - Number(row.points_spent), owned: [...this.owned(id)] };
+    return { xp: Number(row.xp), points: Number(row.xp) - Number(row.points_spent), owned: [...this.owned(id)], furni: this.list(id) };
   }
 
   /**
@@ -295,7 +352,9 @@ export class ProfileStore {
   }
 
   /** Compra com preço fixo, numa transação. Devolve o motivo quando não dá. */
-  buy(id: string, itemId: string, now: number): { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" } {
+  buy(id: string, itemId: string, now: number): { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" | "full" } {
+    const furni = FURNI_BY_KIND.get(itemId);
+    if (furni) return this.buyFurni(id, furni.kind, now);
     const item = COSMETIC_BY_ID.get(itemId);
     if (!item) return { ok: false, reason: "item" };
     this.db.exec("BEGIN IMMEDIATE");
@@ -318,7 +377,31 @@ export class ProfileStore {
     }
   }
 
+  /** Móvel: pode comprar vários do mesmo tipo, até MAX_FURNI_OWNED no total. */
+  private buyFurni(id: string, kind: FurniKind, now: number): { ok: true } | { ok: false; reason: "item" | "level" | "points" | "full" } {
+    const f = FURNI_BY_KIND.get(kind)!;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const w = this.wallet(id);
+      let result: { ok: true } | { ok: false; reason: "item" | "level" | "points" | "full" } = { ok: true };
+      if (!w) result = { ok: false, reason: "item" };
+      else if (w.furni.length >= MAX_FURNI_OWNED) result = { ok: false, reason: "full" };
+      else if (levelInfo(w.xp).level < f.minLevel) result = { ok: false, reason: "level" };
+      else if (w.points < f.price) result = { ok: false, reason: "points" };
+      if (result.ok) {
+        this.db.prepare("INSERT INTO furni_items (id, profile_id, kind, price, room_id, bought_at) VALUES (?, ?, ?, ?, NULL, ?)").run(randomUUID(), id, kind, f.price, now);
+        this.db.prepare("UPDATE profiles SET points_spent = points_spent + ? WHERE id = ?").run(f.price, id);
+      }
+      this.db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   delete(id: string): boolean {
+    this.db.prepare("DELETE FROM furni_items WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM xp_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM like_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM inventory WHERE profile_id = ?").run(id);

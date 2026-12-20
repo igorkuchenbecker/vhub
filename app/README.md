@@ -155,6 +155,12 @@ continua na sala, mas não ouve.
 - Comprou, toque em **Equipar**; **Tirar** guarda o item. Os acessórios grátis seguem no mini perfil.
 - Detalhes: [ADR 0012](../docs/adr/0012-cosmeticos-e-loja.md).
 
+## Guias de cada recurso novo
+
+Desde 2026-12-20, cada recurso novo tem o seu guia em [`docs/recursos/`](docs/recursos/), um arquivo por
+recurso (assim PRs abertos ao mesmo tempo não brigam por este README). Por exemplo:
+[sala isométrica e móveis](docs/recursos/sala-isometrica-e-moveis.md).
+
 ## Placar e ranking
 
 - **Placar da noite** (aba Pessoas): quem mais ganhou XP nesta sala e quantos woots a faixa recebeu.

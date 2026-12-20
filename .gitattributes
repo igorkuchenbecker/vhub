@@ -1,0 +1,4 @@
+# Arquivos que vários PRs editam ao mesmo tempo: num merge local, o Git junta as duas versões em vez
+# de marcar conflito (o botão de merge do GitHub não usa isto). Ver "Como trabalhar aqui" no AGENTS.md.
+AGENTS.md merge=union
+app/README.md merge=union

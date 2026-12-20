@@ -1,6 +1,8 @@
 // Loja de cosméticos (ADR 0012): pontos do vhub, preço fixo, provador e equipar. Precisa do perfil
 // salvo (ADR 0011): compras e saldo ficam no servidor, nunca no navegador.
 import { COSMETICS, SLOT_PT, SLOTS, type CosmeticItem, type Equipped } from "../shared/cosmetics.ts";
+import { FURNITURE, type FurniDef, type StoredFurni } from "../shared/furniture.ts";
+import { furniThumb } from "./furni-art.ts";
 import type { Member, ServerMessage } from "../shared/protocol.ts";
 import { levelInfo } from "../shared/xp.ts";
 import type { RoomConnection } from "./connection.ts";
@@ -14,13 +16,16 @@ interface Wallet {
   xp: number;
   points: number;
   owned: string[];
+  /** Móveis (ADR 0016): cada um com id próprio; pode ter vários do mesmo tipo. */
+  furni: StoredFurni[];
 }
 
 export interface Shop {
   onMessage(msg: ServerMessage): void;
+  open(): void;
 }
 
-export function mountShop(conn: RoomConnection): Shop {
+export function mountShop(conn: RoomConnection, hooks: { onFurni?(): void } = {}): Shop {
   const dialog = $<HTMLDialogElement>("shop-modal");
   const list = $("shop-list");
   const status = $("shop-status");
@@ -71,6 +76,29 @@ export function mountShop(conn: RoomConnection): Shop {
     return li;
   }
 
+  /** Móvel: compra quantos quiser; vai para o painel "Móveis" da sala. */
+  function furniCard(it: FurniDef): HTMLElement {
+    const li = document.createElement("li");
+    li.className = "shop-item furni-item";
+    li.append(furniThumb(it.kind, 84));
+    const name = document.createElement("strong");
+    name.textContent = it.name;
+    const have = wallet?.furni.filter((f) => f.kind === it.kind).length ?? 0;
+    const meta = document.createElement("span");
+    meta.className = "muted small";
+    meta.textContent = `${it.price} pts · nível ${it.minLevel}+${it.seat ? " · dá para sentar" : ""}${have ? ` · você tem ${have}` : ""}`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const level = levelInfo(wallet?.xp ?? 0).level;
+    const lack = level < it.minLevel ? `Nível ${it.minLevel}` : (wallet?.points ?? 0) < it.price ? `Faltam ${it.price - (wallet?.points ?? 0)} pts` : "";
+    btn.textContent = lack || `Comprar · ${it.price}`;
+    btn.disabled = Boolean(lack) || busy;
+    btn.className = lack ? "ghost" : "primary";
+    btn.onclick = () => void buy(it);
+    li.append(name, meta, btn);
+    return li;
+  }
+
   function render(): void {
     const me = conn.me();
     if (!me) return;
@@ -95,24 +123,43 @@ export function mountShop(conn: RoomConnection): Shop {
         return sec;
       }),
     );
+    const sec = document.createElement("section");
+    const h = document.createElement("h3");
+    h.textContent = "Móveis para a sala";
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "Depois de comprar, abra a aba \"Móveis\" da sala e clique no chão para pôr.";
+    const ul = document.createElement("ul");
+    ul.className = "shop-grid plain";
+    ul.append(...FURNITURE.map(furniCard));
+    sec.append(h, p, ul);
+    list.prepend(sec);
+  }
+
+  function setWallet(w: Wallet): void {
+    wallet = { xp: w.xp, points: w.points, owned: w.owned, furni: w.furni ?? [] };
+    conn.inventory = wallet.furni;
   }
 
   async function refresh(): Promise<void> {
     const r = await call("/api/shop/me");
-    if (r.ok && r.body) wallet = r.body;
+    if (r.ok && r.body) setWallet(r.body);
     else if (store.account()) status.textContent = "Não deu para abrir a loja agora.";
     render();
   }
 
-  async function buy(it: CosmeticItem): Promise<void> {
+  async function buy(it: CosmeticItem | FurniDef): Promise<void> {
+    const furni = "kind" in it;
     busy = true;
     status.textContent = `Comprando ${it.name}…`;
     render();
-    const r = await call("/api/shop/buy", { item: it.id });
+    const r = await call("/api/shop/buy", { item: furni ? it.kind : it.id });
     busy = false;
-    if (r.body && "points" in r.body) wallet = { xp: r.body.xp, points: r.body.points, owned: r.body.owned };
-    status.textContent = r.ok ? `${it.name} é seu! Toque em Equipar para usar.` : (r.body?.error ?? "Não deu para comprar agora.");
+    if (r.body && "points" in r.body) setWallet(r.body);
+    const done = furni ? `${it.name} é seu! Feche a loja e abra "Móveis" para pôr na sala.` : `${it.name} é seu! Toque em Equipar para usar.`;
+    status.textContent = r.ok ? done : (r.body?.error ?? "Não deu para comprar agora.");
     render();
+    if (r.ok && furni) hooks.onFurni?.();
   }
 
   function equip(it: CosmeticItem, on: boolean): void {
@@ -128,14 +175,16 @@ export function mountShop(conn: RoomConnection): Shop {
     status.textContent = "…";
   }
 
-  $("shop-btn").onclick = () => {
+  const openShop = () => {
     status.textContent = "";
     void refresh();
     if (!dialog.open) dialog.showModal();
   };
+  $("shop-btn").onclick = openShop;
   $("shop-close").onclick = () => dialog.close();
 
   return {
+    open: openShop,
     onMessage(msg) {
       if (!dialog.open) return;
       if (msg.type === "rejected" && pendingEquip?.id === msg.actionId) {

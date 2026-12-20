@@ -11,6 +11,7 @@ import {
   type ServerMessage,
   type Track,
 } from "../shared/protocol.ts";
+import type { PlacedFurni, StoredFurni } from "../shared/furniture.ts";
 import { store } from "./store.ts";
 
 export interface RoomEvents {
@@ -26,6 +27,10 @@ export class RoomConnection {
   room: RoomState | null = null;
   members = new Map<string, Member>();
   playlist: Track[] = [];
+  /** Móveis colocados na sala (ADR 0016). */
+  furni: PlacedFurni[] = [];
+  /** Meus móveis (guardados e colocados), quando tenho perfil salvo. */
+  inventory: StoredFurni[] = [];
   memberId: string | null = null;
   role: Role = "member";
   code: string;
@@ -149,6 +154,7 @@ export class RoomConnection {
         this.retry = 0;
         this.room = msg.room;
         this.playlist = msg.playlist;
+        this.furni = msg.furni ?? [];
         this.members = new Map(msg.members.map((m) => [m.id, m]));
         {
           const me = this.me();
@@ -185,11 +191,19 @@ export class RoomConnection {
       case "moved": {
         const m = this.members.get(msg.memberId);
         if (m) {
-          Object.assign(m, { fromX: msg.fromX, fromY: msg.fromY, x: msg.x, y: msg.y, t0: msg.t0 });
+          Object.assign(m, { fromX: msg.fromX, fromY: msg.fromY, x: msg.x, y: msg.y, t0: msg.t0, path: msg.path });
+          if (msg.sitting) m.sitting = msg.sitting;
+          else delete m.sitting;
           delete m.pose; // andar levanta (o servidor faz o mesmo)
         }
         break;
       }
+      case "furni":
+        this.furni = msg.furni;
+        break;
+      case "inventory":
+        this.inventory = msg.furni;
+        break;
       case "playlist":
         this.playlist = msg.tracks;
         break;

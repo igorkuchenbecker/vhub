@@ -91,10 +91,61 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 #scene:focus-visible { outline: 3px solid var(--neon); outline-offset: -3px; }
 /* Cena: tudo vetor (SVG), suavizado pelo navegador; texto com contorno para ler sobre o piso. */
 #scene { shape-rendering: geometricPrecision; text-rendering: geometricPrecision; }
+/* Sala isométrica (ADR 0016): pixel art com bordas retas; luzes da pista e dos móveis só com música. */
+.tile-cursor { fill: rgba(255, 255, 255, .08); stroke: #ffd36b; stroke-width: 2; shape-rendering: crispEdges; }
+.decorating .tile-cursor { stroke: #3cf2ff; }
+.dance-tile { opacity: .12; }
+.playing .dance-tile { animation: dance-tile 1.7s steps(2, jump-none) infinite; }
+@keyframes dance-tile { from { opacity: .08; } to { opacity: .5; } }
+.neon-trim { animation: trim 3s ease-in-out infinite alternate; }
+.neon-trim.alt { animation-delay: -1.5s; }
+@keyframes trim { from { opacity: .7; } to { opacity: 1; } }
+.twinkle { animation: trim 1.4s steps(2, jump-none) infinite alternate; }
+.playing .vinyl { animation: trim .4s steps(2, jump-none) infinite alternate; }
+.furni.selected { filter: drop-shadow(0 0 3px #3cf2ff) drop-shadow(0 0 1px #fff); }
+.decorating .furni { cursor: pointer; }
+.decorating #crowd [data-member] { pointer-events: none; } /* decorando, o clique passa pelos bichos e pega o móvel */
+.ghost-tile { fill: rgba(78, 240, 160, .28); stroke: #4ef0a0; stroke-width: 2; }
+.ghost-bad .ghost-tile { fill: rgba(255, 90, 90, .3); stroke: #ff5a5a; }
+.furni.ghost > :not(.ghost-tile) { opacity: .7; }
+.playing .furni-caixa .cone { transform-box: fill-box; transform-origin: center; animation: cone .45s ease-in-out infinite alternate; }
+@keyframes cone { from { scale: 1; } to { scale: 1.12; } }
+.furni-lava .blob { transform-box: fill-box; animation: blob 4s ease-in-out infinite alternate; }
+.furni-lava .blob.alt { animation-duration: 5.5s; animation-direction: alternate-reverse; }
+@keyframes blob { from { transform: translateY(0); } to { transform: translateY(14px); } }
+.furni-lava .lamp-glow { animation: trim 2.5s ease-in-out infinite alternate; }
+.playing .furni-globo .sparkle { animation: trim .3s steps(2, jump-none) infinite alternate; }
+.furni-planta .leaves { transform-box: fill-box; transform-origin: 50% 100%; }
+.playing .furni-planta .leaves { animation: groove 1.8s ease-in-out infinite alternate; }
+/* Sentado: as pernas somem no assento. */
+.sitting .leg { visibility: hidden; }
+.sitting .bob { animation: none; }
+.sitting.grooving .bob, .sitting.dancing .bob { animation: groove .9s ease-in-out infinite alternate; }
+/* Painel "Móveis": no canto de baixo da moldura, nunca em cima do telão. */
+.furni-btn { position: absolute; left: 12px; bottom: 12px; z-index: 2; min-height: 40px; padding: 8px 14px; background: rgba(10, 8, 30, .85); border-color: #3cf2ff; font-weight: 700; }
+.furni-btn[aria-pressed="true"] { background: #3cf2ff; color: #062016; }
+/* Aba Móveis: inventário em grade, ações do móvel escolhido e atalho para a loja. */
+.furni-panel:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
+.furni-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.furni-head h2 { margin: 0; }
+.furni-head button { min-height: 34px; padding: 4px 12px; }
+.furni-hint { margin: 0; font-size: 14px; line-height: 1.4; color: #c9c6f0; }
+.furni-inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.furni-inv:empty { display: none; }
+.furni-inv li { padding: 0; }
+.furni-inv li.small { grid-column: 1 / -1; font-size: 13px; }
+.furni-pick { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; font-size: 13px; line-height: 1.2; min-height: 0; }
+.furni-pick.on { border-color: #4ef0a0; box-shadow: 0 0 10px rgba(78, 240, 160, .4); }
+.furni-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid #3cf2ff; border-radius: 10px; background: rgba(60, 242, 255, .06); }
+.furni-actions[hidden] { display: none; }
+.furni-actions button { min-height: 36px; padding: 4px 12px; }
+.furni-sel { flex-basis: 100%; font-weight: 700; color: #3cf2ff; }
+.furni-shop { align-self: flex-start; }
+.furni-item svg { image-rendering: pixelated; }
 .pool { animation: pool 6s ease-in-out infinite alternate; }
 .pool.alt { animation-duration: 7.5s; animation-direction: alternate-reverse; }
 @keyframes pool { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
-.move-mark { fill: none; stroke: #ffd36b; stroke-width: 2.5; animation: mark .7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+.move-mark { fill: rgba(255, 211, 107, .25); stroke: #ffd36b; stroke-width: 2.5; animation: mark .7s ease-out forwards; transform-box: fill-box; transform-origin: center; }
 @keyframes mark { from { opacity: 1; scale: .4; } to { opacity: 0; scale: 1.3; } }
 .name-pill { fill: rgba(10, 8, 30, .72); stroke: rgba(255, 255, 255, .14); stroke-width: 1; }
 .me .name-pill { stroke: #ffd36b; stroke-opacity: .8; }
@@ -304,7 +355,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
   .profile-preview { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bob, .screen-idle i, .reaction, .pool, .char .tail, .char .arm, .char .ear { animation: none !important; }
+  .bob, .screen-idle i, .reaction, .pool, .char .tail, .char .arm, .char .ear, .dance-tile, .neon-trim, .twinkle, .vinyl, .cone, .blob, .lamp-glow, .sparkle, .leaves { animation: none !important; }
 }
 
 .yt-holder { position: absolute; inset: 0; }
@@ -459,6 +510,9 @@ dialog.rank-modal { width: min(520px, calc(100vw - 24px)); }
 .medal-silver { color: #e3e7ff; border-color: rgba(227, 231, 255, .6); background: rgba(227, 231, 255, .1); }
 .medal-gold { color: var(--gold); border-color: rgba(255, 211, 107, .7); background: rgba(255, 211, 107, .12); }
 .medal-diamond { color: #8af3ff; border-color: rgba(138, 243, 255, .7); background: rgba(138, 243, 255, .12); box-shadow: 0 0 8px rgba(138, 243, 255, .3); }
+@media (max-width: 700px) {
+  .furni-btn { left: 8px; bottom: 8px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+}
 
 /* Trocas (ADR 0019) */
 .trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
