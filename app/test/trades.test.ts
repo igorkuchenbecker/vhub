@@ -79,7 +79,8 @@ describe("balcão de trocas", () => {
     const { db, pa, pb, desk } = setup();
     db.buy(pa, "pufe", 3);
     db.buy(pa, "planta", 3);
-    const [pufe, planta] = db.list(pa);
+    const pufe = db.list(pa).find((f) => f.kind === "pufe");
+    const planta = db.list(pa).find((f) => f.kind === "planta");
     db.claim(planta!.id, pa, "sala-x"); // está numa sala
     desk.act("A", { type: "trade-open", with: "B" });
     expect(desk.act("A", { type: "trade-offer", items: [`f:sofa:${pufe!.id}`] })).toEqual({ reject: "forbidden" });
