@@ -79,6 +79,12 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
       say("Os móveis ficam no seu perfil salvo neste servidor. Recarregue a página para criar um.");
       return;
     }
+    if (conn.room?.home && conn.role !== "owner") {
+      // Quarto de outra pessoa (ADR 0020): só o dono decora; dá para sentar nos móveis dele.
+      inv.replaceChildren();
+      say("Este é o quarto de outra pessoa: só o dono coloca móveis aqui. Abra o seu em Meu quarto, na página inicial.");
+      return;
+    }
     const stored = conn.inventory.filter((f) => f.roomId === null);
     const elsewhere = conn.inventory.filter((f) => f.roomId !== null && !conn.furni.some((p) => p.id === f.id)).length;
     if (!placing && !selected) {

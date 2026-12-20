@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../shared/protocol.ts";
 import type { XpSnapshot } from "./xp.ts";
 import { COSMETIC_BY_ID } from "../shared/cosmetics.ts";
-import { FURNI_BY_KIND, MAX_FURNI_OWNED, type FurniKind, type StoredFurni } from "../shared/furniture.ts";
+import { FURNI_BY_KIND, furniId, MAX_FURNI_OWNED, type FurniKind, type StoredFurni } from "../shared/furniture.ts";
 import type { FurniBank } from "./room.ts";
 import { levelInfo, type XpReason } from "../shared/xp.ts";
 import { validateProfile } from "../shared/validate.ts";
@@ -333,15 +333,18 @@ export class ProfileStore implements FurniBank {
   trade(a: string, itemsA: readonly string[], b: string, itemsB: readonly string[]): boolean {
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      // Móveis (ADR 0020) vêm como "f:TIPO:ID" e só trocam se estiverem guardados, fora de qualquer sala.
       const has = this.db.prepare("SELECT 1 FROM inventory WHERE profile_id = ? AND item_id = ?");
-      const ok =
-        itemsA.every((i) => has.get(a, i) && !has.get(b, i)) &&
-        itemsB.every((i) => has.get(b, i) && !has.get(a, i)) &&
-        (itemsA.length > 0 || itemsB.length > 0);
+      const stored = this.db.prepare("SELECT 1 FROM furni_items WHERE id = ? AND profile_id = ? AND room_id IS NULL");
+      const can = (from: string, to: string, i: string) =>
+        i.startsWith("f:") ? Boolean(stored.get(furniId(i), from)) : Boolean(has.get(from, i)) && !has.get(to, i);
+      const ok = itemsA.every((i) => can(a, b, i)) && itemsB.every((i) => can(b, a, i)) && (itemsA.length > 0 || itemsB.length > 0);
       if (ok) {
         const move = this.db.prepare("UPDATE inventory SET profile_id = ? WHERE profile_id = ? AND item_id = ?");
-        for (const i of itemsA) move.run(b, a, i);
-        for (const i of itemsB) move.run(a, b, i);
+        const moveFurni = this.db.prepare("UPDATE furni_items SET profile_id = ? WHERE id = ? AND profile_id = ? AND room_id IS NULL");
+        const run = (from: string, to: string, i: string) => (i.startsWith("f:") ? moveFurni.run(to, furniId(i), from) : move.run(to, from, i));
+        for (const i of itemsA) run(a, b, i);
+        for (const i of itemsB) run(b, a, i);
       }
       this.db.exec(ok ? "COMMIT" : "ROLLBACK");
       return ok;

@@ -2,6 +2,9 @@
 // troca, cada uma oferece itens que tem e confirma. Mudar qualquer oferta desfaz as duas confirmações;
 // com as duas confirmadas, o banco troca os donos numa transação só. Sem pontos nem dinheiro na troca.
 import { COSMETIC_BY_ID } from "../shared/cosmetics.ts";
+import { furniId, isFurniItem } from "../shared/furniture.ts";
+
+export { isFurniItem };
 import { MAX_TRADE_ITEMS, type Action, type RejectReason, type TradeResult, type TradeView } from "../shared/protocol.ts";
 import { newSecret, type Out } from "./room.ts";
 
@@ -10,6 +13,8 @@ export interface TradeDeps {
   profileOf(memberId: string): string | null;
   isConnected(memberId: string): boolean;
   owned(profileId: string): ReadonlySet<string>;
+  /** Móveis guardados (fora de qualquer sala) do perfil, id → tipo (ADR 0020). */
+  storedFurni(profileId: string): ReadonlyMap<string, string>;
   /** Troca os donos no banco; false se algum item já não era de quem ofereceu. */
   commit(profileA: string, itemsA: readonly string[], profileB: string, itemsB: readonly string[]): boolean;
 }
@@ -59,7 +64,10 @@ export class TradeDesk {
         const pid = this.deps.profileOf(memberId);
         if (!pid) return { reject: "unavailable" };
         const owned = this.deps.owned(pid);
-        if (!items.every((i) => typeof i === "string" && COSMETIC_BY_ID.has(i) && owned.has(i))) return { reject: "forbidden" };
+        const furni = this.deps.storedFurni(pid);
+        const mine = (i: unknown) =>
+          typeof i === "string" && (isFurniItem(i) ? furni.get(furniId(i)) === i.split(":")[1] : COSMETIC_BY_ID.has(i) && owned.has(i));
+        if (!items.every(mine)) return { reject: "forbidden" };
         side(t, memberId).items = [...items];
         t.a.ready = t.b.ready = false;
         return { out: this.show(t) };

@@ -149,3 +149,23 @@ describe("reinício", () => {
     expect(again.fromX).toBe(again.x);
   });
 });
+
+describe("quarto (ADR 0020)", () => {
+  it("só o dono do quarto coloca móveis", () => {
+    const db = new ProfileStore(":memory:");
+    const room = new Room({ id: "q1", kind: "music", code: "c1", ownerKey: "dono", catalog: new Map(), bank: db, home: true }, 0);
+    const join = (name: string, owner: boolean) => {
+      const pid = db.create(0).id;
+      rich(db, pid);
+      db.buy(pid, "pufe", 1);
+      const r = room.join({ ...PROFILE, name }, 0, undefined, owner ? "dono" : undefined, undefined, 0, pid);
+      if (!r.ok) throw new Error("join");
+      return { id: r.memberId, item: db.list(pid)[0]!.id };
+    };
+    const dono = join("Igor", true);
+    const visita = join("Bia", false);
+    const out = (who: string, item: string, x: number) => room.act(who, `p${x}`, undefined, { type: "place-furni", itemId: item, x, y: 5, rot: 0 }, 0).out;
+    expect(find(out(visita.id, visita.item, 3), "rejected")?.reason).toBe("forbidden");
+    expect(find(out(dono.id, dono.item, 6), "furni")?.furni).toHaveLength(1);
+  });
+});

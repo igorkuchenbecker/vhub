@@ -136,3 +136,10 @@ export function furniDepth(f: Pick<PlacedFurni, "kind" | "x" | "y" | "rot">): nu
   const { w, d } = size(f.kind, f.rot);
   return f.x + w - 1 + (f.y + d - 1);
 }
+
+/**
+ * Móvel na troca: "f:TIPO:ID", com o id da linha em furni_items. O tipo vai junto para o outro lado ver
+ * o que recebe; o servidor confere que bate com o banco. Sem o prefixo, é um cosmético.
+ */
+export const isFurniItem = (item: string) => item.startsWith("f:");
+export const furniId = (item: string) => item.split(":").slice(2).join(":");

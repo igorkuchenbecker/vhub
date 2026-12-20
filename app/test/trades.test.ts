@@ -21,6 +21,7 @@ function setup() {
     profileOf: (m) => profileOf[m] ?? null,
     isConnected: (m) => m in profileOf,
     owned: (p) => db.owned(p),
+    storedFurni: (p) => new Map(db.list(p).filter((f) => f.roomId === null).map((f) => [f.id, f.kind])),
     commit: (a, ia, b, ib) => db.trade(a, ia, b, ib),
   });
   return { db, pa, pb, desk };
@@ -71,6 +72,29 @@ describe("balcão de trocas", () => {
     expect(db.trade(pa, ["party-hat"], pb, [])).toBe(false);
     expect(db.trade(pa, ["cape", "crown"], pb, [])).toBe(false);
     expect([...db.owned(pa)].sort()).toEqual(["cape", "party-hat"]);
+    db.close();
+  });
+
+  it("móveis guardados trocam de dono; o tipo tem que bater e móvel colocado numa sala não troca", () => {
+    const { db, pa, pb, desk } = setup();
+    db.buy(pa, "pufe", 3);
+    db.buy(pa, "planta", 3);
+    const pufe = db.list(pa).find((f) => f.kind === "pufe");
+    const planta = db.list(pa).find((f) => f.kind === "planta");
+    db.claim(planta!.id, pa, "sala-x"); // está numa sala
+    desk.act("A", { type: "trade-open", with: "B" });
+    expect(desk.act("A", { type: "trade-offer", items: [`f:sofa:${pufe!.id}`] })).toEqual({ reject: "forbidden" });
+    expect(desk.act("A", { type: "trade-offer", items: [`f:planta:${planta!.id}`] })).toEqual({ reject: "forbidden" });
+    desk.act("A", { type: "trade-offer", items: [`f:pufe:${pufe!.id}`] });
+    desk.act("B", { type: "trade-offer", items: ["gold-name"] });
+    desk.act("A", { type: "trade-ready", ready: true });
+    desk.act("B", { type: "trade-ready", ready: true });
+    expect(db.list(pb).map((f) => f.id)).toEqual([pufe!.id]);
+    expect(db.list(pa).map((f) => f.id)).toEqual([planta!.id]);
+    expect(db.owned(pa).has("gold-name")).toBe(true);
+    // No banco, móvel que entrou numa sala no meio da troca não muda de dono.
+    db.claim(pufe!.id, pb, "sala-y");
+    expect(db.trade(pb, [`f:pufe:${pufe!.id}`], pa, [])).toBe(false);
     db.close();
   });
 
