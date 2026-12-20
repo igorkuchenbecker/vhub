@@ -16,6 +16,14 @@ export interface ProfileKey {
   secret: string;
 }
 
+export interface Home {
+  roomId: string;
+  code: string;
+  ownerKey: string;
+  name: string;
+  listed: boolean;
+}
+
 export interface StoredProfile {
   profile: Profile | null;
   xp: number;
@@ -112,7 +120,34 @@ export class ProfileStore {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS like_events_at ON like_events (at);
+      CREATE TABLE IF NOT EXISTS homes (
+        profile_id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL UNIQUE,
+        code TEXT NOT NULL,
+        owner_key TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        listed INTEGER NOT NULL DEFAULT 0
+      );
     `);
+  }
+
+  /** Quarto do perfil (ADR 0018): mesmo id, link e chave de dono sempre que ele voltar. */
+  getHome(id: string): Home | null {
+    const row = this.db.prepare("SELECT room_id, code, owner_key, name, listed FROM homes WHERE profile_id = ?").get(id) as
+      | { room_id: string; code: string; owner_key: string; name: string; listed: number }
+      | undefined;
+    return row ? { roomId: row.room_id, code: row.code, ownerKey: row.owner_key, name: row.name, listed: Number(row.listed) === 1 } : null;
+  }
+
+  saveHome(id: string, home: Home): void {
+    this.db
+      .prepare("INSERT INTO homes (profile_id, room_id, code, owner_key, name, listed) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET room_id = excluded.room_id, code = excluded.code, owner_key = excluded.owner_key, name = excluded.name, listed = excluded.listed")
+      .run(id, home.roomId, home.code, home.ownerKey, home.name, home.listed ? 1 : 0);
+  }
+
+  /** O dono mudou o nome, a lista ou o código do quarto dentro da sala. */
+  updateHomeByRoom(roomId: string, change: { code: string; name: string; listed: boolean }): void {
+    this.db.prepare("UPDATE homes SET code = ?, name = ?, listed = ? WHERE room_id = ?").run(change.code, change.name, change.listed ? 1 : 0, roomId);
   }
 
   /** Anota um ganho de XP para o ranking da semana. Apaga o que passou de 15 dias. */
@@ -287,6 +322,7 @@ export class ProfileStore {
     this.db.prepare("DELETE FROM xp_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM like_events WHERE profile_id = ?").run(id);
     this.db.prepare("DELETE FROM inventory WHERE profile_id = ?").run(id);
+    this.db.prepare("DELETE FROM homes WHERE profile_id = ?").run(id);
     return Number(this.db.prepare("DELETE FROM profiles WHERE id = ?").run(id).changes) > 0;
   }
 

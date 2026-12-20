@@ -175,6 +175,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
     $("invite-code").textContent = conn.role === "owner" ? conn.code : "";
+    const roomName = r?.name || (r?.home ? "Quarto" : "");
+    $("room-name").textContent = roomName;
+    $("room-name").hidden = !roomName;
+    $("listing-title").textContent = r?.home ? "Quarto na lista de salas abertas" : "Lista de salas abertas";
+    // Não sobrescreve o que o dono está digitando.
+    if (document.activeElement !== $("listing-name")) $<HTMLInputElement>("listing-name").value = r?.name ?? "";
+    $<HTMLInputElement>("listing-on").checked = Boolean(r?.listed);
     const roomPauseBtn = $<HTMLButtonElement>("room-pause");
     roomPauseBtn.hidden = !(kind === "music" && conn.role === "owner" && Boolean(r?.playback));
     setIconLabel(roomPauseBtn, paused ? "play" : "pause", paused ? "Retomar sala" : "Pausar sala");
@@ -1001,6 +1008,12 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("dj-leave").onclick = () => conn.act({ type: "leave-djs" });
   $("skip").onclick = () => conn.act({ type: "skip" });
   $("new-link").onclick = () => conn.act({ type: "new-link" });
+  $<HTMLFormElement>("listing-form").onsubmit = (ev) => {
+    ev.preventDefault();
+    const listed = $<HTMLInputElement>("listing-on").checked;
+    conn.act({ type: "set-listing", listed, name: $<HTMLInputElement>("listing-name").value });
+    systemLine(listed ? "Sua sala aparece na lista de salas abertas." : "Sua sala saiu da lista de salas abertas.");
+  };
   const sendSkipVoteSettings = () => {
     const enabled = $<HTMLInputElement>("skip-vote-enabled").checked;
     const ratio = Number($<HTMLSelectElement>("skip-vote-ratio").value);

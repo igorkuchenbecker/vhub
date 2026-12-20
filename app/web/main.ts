@@ -1,5 +1,5 @@
 // Entrada do cliente: início (criar sala), escolha de personagem e sala. Rotas: "/" e "/r/CODIGO".
-import { ACCESSORIES, COLORS, SPECIES, type Accessory, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
+import { ACCESSORIES, COLORS, SPECIES, type Accessory, type OpenRoom, type Profile, type RoomKind, type Species } from "../shared/protocol.ts";
 import { cleanProfile } from "../shared/validate.ts";
 import { hydrateIcons } from "./icons.ts";
 import { COLOR_PT, fatal, miniSvg, SPECIES_PT } from "./ui.ts";
@@ -27,11 +27,78 @@ if (fromUrl) {
 }
 hostKeyInput.value = store.hostKey() ?? "";
 void fetch("/api/config")
-  .then((r) => r.json() as Promise<{ hostKeyRequired?: boolean }>)
+  .then((r) => r.json() as Promise<{ hostKeyRequired?: boolean; homes?: boolean }>)
   .then((cfg) => {
     $("host-key-row").hidden = $("host-key-help").hidden = !cfg.hostKeyRequired;
+    $("home-row").hidden = !cfg.homes;
   })
   .catch(() => {});
+
+// ---------- quarto e salas abertas (ADR 0018) ----------
+async function openHome(): Promise<void> {
+  $("home-error").textContent = "";
+  const key = store.account();
+  if (!key) {
+    $("home-error").textContent = "O quarto precisa do perfil salvo neste servidor, e ele ainda não foi criado. Recarregue a página.";
+    return;
+  }
+  try {
+    const res = await fetch("/api/home", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(key) });
+    const body = (await res.json()) as { roomId?: string; code?: string; ownerKey?: string; error?: string };
+    if (!res.ok || !body.roomId || !body.code || !body.ownerKey) throw new Error(body.error ?? "falha ao abrir o quarto");
+    store.setOwnerKey(body.roomId, body.ownerKey);
+    history.pushState(null, "", `/r/${body.code}`);
+    void route();
+  } catch (err) {
+    $("home-error").textContent = `Não deu para abrir o quarto: ${(err as Error).message}`;
+  }
+}
+$("my-home").onclick = () => void openHome();
+
+let openRoomsTimer: ReturnType<typeof setInterval> | undefined;
+async function loadOpenRooms(): Promise<void> {
+  if ($("home").hidden) {
+    clearInterval(openRoomsTimer);
+    return;
+  }
+  let rooms: OpenRoom[];
+  try {
+    const res = await fetch("/api/rooms/open");
+    if (!res.ok) return;
+    rooms = (await res.json()) as OpenRoom[];
+  } catch {
+    return;
+  }
+  $("open-rooms").hidden = false;
+  $("open-rooms-empty").hidden = rooms.length > 0;
+  $("open-rooms-list").replaceChildren(
+    ...rooms.map((r) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.className = "open-room";
+      a.href = `/r/${encodeURIComponent(r.code)}`;
+      if (r.ownerAvatar && (SPECIES as readonly string[]).includes(r.ownerAvatar.species)) {
+        a.append(miniSvg(r.ownerAvatar.species, r.ownerAvatar.color, r.ownerAvatar.accessory, 40));
+      }
+      const text = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = r.name; // sempre texto, nunca HTML
+      const meta = document.createElement("span");
+      meta.className = "muted small";
+      const what = r.kind === "live" ? "live" : r.home ? "quarto" : "música";
+      meta.textContent = [`${r.people} ${r.people === 1 ? "pessoa" : "pessoas"}`, what, r.playing ? `tocando ${r.playing}` : ""].filter(Boolean).join(" · ");
+      text.append(name, meta);
+      a.append(text);
+      li.append(a);
+      return li;
+    }),
+  );
+}
+function watchOpenRooms(): void {
+  clearInterval(openRoomsTimer);
+  void loadOpenRooms();
+  openRoomsTimer = setInterval(() => void loadOpenRooms(), 10_000);
+}
 
 async function createRoom(kind: RoomKind): Promise<void> {
   $("home-error").textContent = "";
@@ -146,7 +213,11 @@ async function route(): Promise<void> {
     return;
   }
   const m = /^\/r\/([A-Za-z0-9_-]{1,32})\/?$/.exec(location.pathname);
-  if (!m) return show("home");
+  if (!m) {
+    show("home");
+    watchOpenRooms();
+    return;
+  }
   const code = m[1]!;
   let info: { roomId: string; kind: RoomKind };
   try {

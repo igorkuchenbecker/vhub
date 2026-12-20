@@ -172,6 +172,12 @@ export function validLiveChannel(provider: unknown, channel: unknown): { provide
   return null;
 }
 
+/** Nome da sala na lista de salas abertas (ADR 0018). */
+export const MAX_ROOM_NAME = 40;
+export function cleanRoomName(raw: unknown): string {
+  return normalizeName(raw).slice(0, MAX_ROOM_NAME);
+}
+
 export function cleanChat(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const t = text.trim().slice(0, MAX_CHAT);

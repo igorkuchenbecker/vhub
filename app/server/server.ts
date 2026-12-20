@@ -10,6 +10,8 @@
 //   POST /api/shop/me          {id, secret} -> {xp, points, owned}   (loja, ADR 0012)
 //   POST /api/shop/buy         {id, secret, item} -> {xp, points, owned} ou {error}
 //   POST /api/ranking          {id, secret, period?, hidden?} -> {top, mine, hidden}  (ADR 0013)
+//   POST /api/home             {id, secret} -> {roomId, code, ownerKey, kind}: o quarto do perfil (ADR 0018)
+//   GET  /api/rooms/open       -> salas na lista de salas abertas [{code, kind, name, people, ...}]
 //   GET  /*                    -> site pronto (dist/), se staticDir for informado
 //   WS   /ws?code=CODE         entrar por link
 //   WS   /ws?room=ROOM_ID      voltar (exige resume ou ownerKey no hello)
@@ -55,6 +57,8 @@ export interface ServerOptions {
    * código de convite da sala.
    */
   hostKey?: string;
+  /** Desliga os quartos (ADR 0018): sem eles, só cria sala quem tem a chave de anfitrião. */
+  disableHomes?: boolean;
   /** Perfis que duram (SQLite). Sem isso, o perfil vive só no navegador, como antes. */
   profiles?: ProfileStore;
   /** Salas que sobrevivem ao reinício (ADR 0014). Sem isso, reiniciar apaga as salas, como antes. */
@@ -267,6 +271,20 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (!id) return json(res, 403, { error: "perfil não encontrado ou link de recuperação errado" });
       if (path === "/api/profile/load") return json(res, 200, store.get(id));
       if (path === "/api/shop/me") return json(res, 200, store.wallet(id));
+      if (path === "/api/home") {
+        if (opts.disableHomes) return json(res, 403, { error: "quartos desligados neste servidor" });
+        const saved = store.getHome(id);
+        let room = saved ? registry.byId(saved.roomId) : undefined;
+        let ownerKey = saved?.ownerKey;
+        if (!room) {
+          const created = registry.create("music", now(), saved ?? {});
+          if (!created) return json(res, 503, { error: "limite de salas atingido; tente mais tarde" });
+          room = created.room;
+          ownerKey = created.ownerKey;
+        }
+        store.saveHome(id, { roomId: room.id, code: room.code, ownerKey: ownerKey!, name: room.name, listed: room.listed });
+        return json(res, 200, { roomId: room.id, code: room.code, ownerKey, kind: room.kind });
+      }
       if (path === "/api/ranking") {
         if (typeof body.hidden === "boolean") store.setHidden(id, body.hidden);
         const period = body.period === "dj" || body.period === "likes" || body.period === "all" ? body.period : "week";
@@ -293,7 +311,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   function handleHttp(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete", "/api/shop/me", "/api/shop/buy", "/api/ranking"].includes(url.pathname)) {
+    if (req.method === "POST" && ["/api/profile", "/api/profile/load", "/api/profile/delete", "/api/shop/me", "/api/shop/buy", "/api/ranking", "/api/home"].includes(url.pathname)) {
       return handleProfile(req, res, url.pathname);
     }
     if (req.method === "POST" && url.pathname === "/api/rooms") {
@@ -324,6 +342,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/rooms/open") {
+      return json(res, 200, registry.listed().slice(0, 100).map((r) => r.openInfo()));
+    }
     const m = /^\/api\/rooms\/([A-Za-z0-9_-]{1,32})$/.exec(url.pathname);
     if (req.method === "GET" && m) {
       const room = registry.byLinkCode(m[1]!);
@@ -348,7 +369,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: registry.size });
-    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null, hostKeyRequired: Boolean(opts.hostKey), profiles: Boolean(opts.profiles) });
+    if (req.method === "GET" && url.pathname === "/api/config") return json(res, 200, { twitch: !opts.disableTwitch, spotifyClientId: opts.spotifyClientId ?? null, hostKeyRequired: Boolean(opts.hostKey), profiles: Boolean(opts.profiles), homes: Boolean(opts.profiles) && !opts.disableHomes });
     if (root && (req.method === "GET" || req.method === "HEAD") && !url.pathname.startsWith("/api/")) {
       void serveStatic(url.pathname, res);
       return;
@@ -444,6 +465,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       const before = room.code;
       const { out, disconnect } = room.act(memberId, msg.id, msg.baseVersion, msg.action, now());
       registry.syncCode(room, before);
+      if (room.home && opts.profiles && (msg.action.type === "set-listing" || msg.action.type === "new-link")) {
+        opts.profiles.updateHomeByRoom(room.id, { code: room.code, name: room.name, listed: room.listed });
+      }
       if (profileId && msg.action.type === "update-profile" && out.some((o) => o.msg.type === "member")) {
         const m = room.member(memberId);
         if (m) opts.profiles!.saveProfile(profileId, m, now());
