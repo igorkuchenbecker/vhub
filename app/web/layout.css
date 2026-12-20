@@ -1,0 +1,88 @@
+/* Sala em tela cheia (ADR 0027): a cena ocupa todo o espaço embaixo da barra de cima; o chat é só a barra
+   de baixo e o histórico sobe em balões na sala; Cabine, Pessoas, Móveis e Telão abrem numa gaveta por
+   cima da sala, pela fileira de abas no canto. Carregado por último: vale sobre room.css e camera.css. */
+.app:is(.live, :not(.live)) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+.app > .stage-wrap, .app > .side { grid-row: 2; grid-column: 1; }
+.app > .stage-wrap { padding: 8px 10px 10px; gap: 6px; }
+
+/* Painéis: fechados, só a fileira de abas aparece, acima da sala (a sala começa embaixo dela, então nada
+   cobre o telão). Com uma aba aberta, o painel vira uma coluna à direita (ou a parte de baixo, no celular)
+   e a sala encolhe para caber: o player nunca fica coberto. */
+.app > .stage-wrap { padding-top: 52px; }
+.app > .side {
+  z-index: 5;
+  justify-self: end;
+  align-self: start;
+  margin: 6px 10px 0 0;
+  border: 0;
+  background: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app > .side .tabs {
+  align-self: flex-end;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px;
+  background: rgba(13, 16, 48, .88);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+.app > .side .tabs button { flex: none; border-radius: 10px; padding: 7px 12px; border-bottom: 0; }
+.app > .side .tabs button[aria-selected="true"] { background: rgba(78, 240, 160, .16); color: var(--text); box-shadow: inset 0 0 0 1px rgba(78, 240, 160, .5); }
+.app > .side #tab-chat { display: none; }
+.app.drawer-open:is(.live, :not(.live)) { grid-template-columns: minmax(0, 1fr) 380px; }
+.app.drawer-open > .side {
+  grid-column: 2; justify-self: stretch; align-self: stretch; margin: 0;
+  border-left: 1px solid rgba(120, 110, 255, .35); background: rgba(13, 16, 48, .6);
+}
+.app.drawer-open > .side .tabs { align-self: stretch; margin: 6px 8px 0; }
+.app.drawer-open > .side .tabs button { flex: 1; }
+.app.drawer-open > .side .tab-panel:not(.chat) { flex: 1; min-height: 0; }
+.app.drawer-open > .stage-wrap { padding-top: 8px; }
+/* O histórico completo continua na página, só para leitores de tela (aria-live). */
+.app > .side .chat.tab-panel {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Barra de baixo: chat à esquerda, votos e reações à direita; no celular, uma em cima da outra. */
+.bottom-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.bottom-bar .chat-form { flex: 1 1 320px; max-width: 560px; padding: 0; border: 0; }
+.bottom-bar .chat-form input { min-height: 44px; background: rgba(10, 8, 30, .75); border: 2px solid rgba(78, 240, 160, .45); }
+.bottom-bar .chat-form input:focus { border-color: var(--neon); }
+.bottom-bar .booth-controls { flex: 0 1 auto; gap: 8px; }
+
+/* Avisos da sala no canto de baixo, à esquerda (nunca em cima do telão); somem sozinhos. */
+.feed { position: absolute; left: 12px; bottom: 62px; z-index: 2; margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: min(320px, 40%); pointer-events: none; }
+.feed li { font-size: 12px; color: #d9dcff; background: rgba(10, 8, 30, .78); border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; animation: feed-in .25s ease-out both; transition: opacity .5s; }
+.feed li.leaving { opacity: 0; }
+@keyframes feed-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 860px) {
+  .app.drawer-open:is(.live, :not(.live)) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 52dvh); }
+  .app.drawer-open > .side { grid-row: 3; grid-column: 1; border-left: 0; border-top: 2px solid var(--line); }
+}
+@media (max-width: 560px) {
+  .app > .stage-wrap { padding: 50px 8px 8px; }
+  .app > .side { margin: 6px 8px 0; justify-self: stretch; }
+  .app > .side .tabs { align-self: stretch; }
+  .app > .side .tabs button { flex: 1; padding: 6px 4px; font-size: 13px; }
+  /* Barra de cima numa fileira só, que rola de lado: sobra altura para a sala. */
+  .app .topbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; padding: 6px 10px; }
+  .app .topbar > * { flex: none; }
+  .app:not(.live) .topbar .now { flex: 0 1 140px; min-width: 110px; }
+  .feed { bottom: 52px; max-width: 70%; }
+  /* Com um painel aberto no celular, a barra de baixo some até fechar: a sala continua com espaço. */
+  .app.drawer-open > .stage-wrap .bottom-bar { display: none; }
+  .app.drawer-open:is(.live, :not(.live)) { grid-template-rows: auto minmax(0, 1fr) minmax(0, 46dvh); }
+  .bottom-bar { gap: 6px; }
+  .bottom-bar .chat-form { flex-basis: 100%; max-width: none; }
+  .bottom-bar .booth-controls { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .feed li { animation: none; } }

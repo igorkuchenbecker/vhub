@@ -74,16 +74,36 @@ const HYPE_COUNT = 5;
 const HYPE_WINDOW = 6000;
 const HYPE_MS = 2600;
 
-/** Balão de fala acima de um personagem. */
+/** Balão do chat na sala (ADR 0027); posições em unidades da cena. */
 interface Bubble {
+  memberId: string;
   node: SVGGElement;
-  /** Corpo do balão (sem a ponta), deslocado para não sair da cena. */
-  box: SVGGElement;
-  width: number;
+  tail: SVGGElement;
+  /** Pés de quem falou, no momento em que falou. */
+  x: number;
+  y: number;
+  scale: number;
+  /** Bordas do corpo do balão (já dentro da cena) e altura. */
+  left: number;
+  right: number;
   height: number;
-  shift: number;
-  timer: ReturnType<typeof setTimeout>;
+  /** Base do corpo do balão agora (sobe com o tempo). */
+  bottom: number;
+  born: number;
+  ttl: number;
 }
+/** Quantos balões ficam na sala ao mesmo tempo, no máximo (os mais velhos saem antes). */
+const MAX_BUBBLES = 30;
+/** Quanto um balão sobe sozinho por segundo (unidades da cena). */
+const BUBBLE_RISE = 3;
+/** Espaço entre balões empilhados. */
+const BUBBLE_GAP = 3;
+/** Os balões somem aos poucos neste tempo final. */
+const BUBBLE_FADE_MS = 1800;
+/** Acima desta altura da cena (topo do viewBox, -380, e mais um pouco) o balão já saiu de vista. */
+const BUBBLE_GONE_Y = -420;
+/** Avisos da sala (quem entrou, link copiado) ficam este tempo no canto da sala. */
+const FEED_MS = 6000;
 
 /** Distância (sem escala) entre os pés e a ponta do balão: acima das orelhas e dos fones. */
 const BUBBLE_LIFT = 80;
@@ -102,7 +122,7 @@ export function addRoomHooks(h: RoomHooks): void {
 
 export function openRoom(roomId: string, code: string, kind: RoomKind, profile: Profile): RoomConnection {
   const avatars = new Map<string, Avatar>();
-  const bubbles = new Map<string, Bubble>();
+  const bubbles: Bubble[] = []; // do mais novo para o mais velho
   let djShown: string | null | undefined;
   let prevVotes: RoomState["votes"] | null = null;
   const hypeHits: number[] = [];
@@ -693,6 +713,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     }
     if (tab === "chat") $("tab-chat").querySelector(".badge")?.remove();
     editor.setOpen(tab === "furni"); // aba Móveis aberta = clicar na sala decora
+    $("app").classList.toggle("drawer-open", tab !== "chat");
   }
 
   function markUnread(): void {
@@ -709,6 +730,14 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     li.className = "system";
     li.textContent = text;
     appendLog(li);
+    // Na sala, o aviso aparece no canto e some sozinho (ADR 0027); o histórico fica para leitores de tela.
+    const feed = $("feed");
+    const item = document.createElement("li");
+    item.textContent = text;
+    feed.append(item);
+    while (feed.children.length > 4) feed.firstElementChild?.remove();
+    setTimeout(() => item.classList.add("leaving"), FEED_MS);
+    setTimeout(() => item.remove(), FEED_MS + 500);
   }
 
   function appendLog(li: HTMLLIElement): void {
@@ -783,15 +812,21 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     for (const id of v.meh) if (!before.meh.includes(id)) reactBody(id, "meh");
   }
 
-  /** O que a pessoa escreveu sobe num balão acima do personagem por alguns segundos. */
+  /**
+   * O que a pessoa escreveu aparece num balão sobre o bicho e vira o histórico do chat (ADR 0027): cada
+   * balão fica onde a pessoa estava, sobe devagar, é empurrado para cima pelos mais novos que encostam
+   * nele e some depois de um tempo.
+   */
   function showBubble(memberId: string, text: string): void {
-    const old = bubbles.get(memberId);
-    if (old) {
-      clearTimeout(old.timer);
-      old.node.remove();
-    }
     const lines = wrapBubble(text);
     if (!lines.length) return;
+    let x: number, y: number, scale: number;
+    const a = avatars.get(memberId);
+    if (conn.room?.playback?.djId === memberId) [x, y, scale] = [DJ_SPOT.x, DJ_SPOT.y, DJ_SPOT.scale];
+    else if (a && conn.members.has(memberId)) {
+      const p = toScreen(a.x, a.y);
+      [x, y, scale] = [p.x, p.y, CHAR_SCALE];
+    } else return;
     const lineH = 14;
     // Balão em pixel art (ADR 0023); o tamanho é arredondado para pixels inteiros da arte.
     const art = bubbleArt(
@@ -818,54 +853,52 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     box.append(t);
     pop.append(box, art.tail);
     $<SVGGElement>("bubbles").append(node); // o mais recente fica por cima
-    // Tempo de leitura: mais texto, mais tempo (entre 4 e 9 segundos).
-    const ms = Math.min(9000, Math.max(4000, 2500 + [...text].length * 70));
-    const b: Bubble = {
-      node,
-      box,
-      width,
-      height,
-      shift: 0,
-      timer: setTimeout(() => {
-        node.classList.add("leaving");
-        b.timer = setTimeout(() => {
-          node.remove();
-          if (bubbles.get(memberId) === b) bubbles.delete(memberId);
-        }, 400);
-      }, reducedMotion ? ms + 2000 : ms),
-    };
-    bubbles.set(memberId, b);
-    placeBubble(memberId);
+    // Mais texto, mais tempo na tela (entre 14 e 24 segundos).
+    const ttl = Math.min(24000, 14000 + [...text].length * 60) + (reducedMotion ? 4000 : 0);
+    // Os pés de quem falou, presos ali: o balão não segue o bicho depois (como um histórico).
+    // Dentro da parte da sala que aparece agora (com zoom, a vista é menor que a cena).
+    const vb = sceneSvg.viewBox.baseVal;
+    const half = (width / 2) * scale;
+    const cx = Math.min(Math.max(x, vb.x + half + 4), vb.x + vb.width - half - 4);
+    const shift = Math.round(((cx - x) / scale) * 10) / 10;
+    if (shift) box.setAttribute("transform", `translate(${shift} 0)`);
+    const bottom = y - BUBBLE_LIFT * scale;
+    bubbles.unshift({ memberId, node, tail: art.tail, x, y, scale, left: cx - half, right: cx + half, height: height * scale, bottom, born: Date.now(), ttl });
+    while (bubbles.length > MAX_BUBBLES) bubbles.pop()?.node.remove();
+    placeBubbles();
   }
 
-  /** Põe o balão sobre o personagem (na pista ou na cabine) sem deixá-lo sair pelas bordas da cena. */
-  function placeBubble(id: string): void {
-    const b = bubbles.get(id);
-    if (!b) return;
-    let x: number, y: number, scale: number;
-    const a = avatars.get(id);
-    if (conn.room?.playback?.djId === id) [x, y, scale] = [DJ_SPOT.x, DJ_SPOT.y, DJ_SPOT.scale];
-    else if (a && conn.members.has(id)) {
-      const p = toScreen(a.x, a.y);
-      [x, y, scale] = [p.x, p.y, CHAR_SCALE];
-    } else {
-      clearTimeout(b.timer);
-      b.node.remove();
-      bubbles.delete(id);
-      return;
+  /** Sobe os balões com o tempo, empilha os que se encostam (o mais novo embaixo) e tira os velhos. */
+  function placeBubbles(): void {
+    const now = Date.now();
+    const placed: Bubble[] = [];
+    for (let i = 0; i < bubbles.length; i++) {
+      const b = bubbles[i]!;
+      const age = now - b.born;
+      if (age > b.ttl) {
+        b.node.remove();
+        bubbles.splice(i--, 1);
+        continue;
+      }
+      // Sobe devagar sozinho; um balão mais novo que encosta empurra este para cima.
+      let target = b.y - BUBBLE_LIFT * b.scale - (reducedMotion ? 0 : (age / 1000) * BUBBLE_RISE);
+      for (const n of placed) {
+        if (n.right < b.left - 2 || n.left > b.right + 2) continue;
+        target = Math.min(target, n.bottom - n.height - BUBBLE_GAP);
+      }
+      b.bottom = reducedMotion ? target : b.bottom + (target - b.bottom) * 0.25;
+      placed.push(b);
+      const tr = `translate(${b.x.toFixed(1)} ${(b.bottom + BUBBLE_LIFT * b.scale).toFixed(1)}) scale(${b.scale.toFixed(3)})`;
+      if (b.node.getAttribute("transform") !== tr) b.node.setAttribute("transform", tr);
+      // A ponta só aponta para quem falou enquanto o balão ainda está em cima da cabeça.
+      const tailOn = b.y - BUBBLE_LIFT * b.scale - b.bottom < 6;
+      if (b.tail.style.visibility !== (tailOn ? "" : "hidden")) b.tail.style.visibility = tailOn ? "" : "hidden";
+      // Some nos últimos segundos; acima da cena, já foi.
+      const fade = Math.min(1, (b.ttl - age) / BUBBLE_FADE_MS);
+      const op = fade < 1 ? fade.toFixed(2) : "";
+      if (b.node.style.opacity !== op) b.node.style.opacity = op;
+      if (b.bottom - b.height < BUBBLE_GONE_Y) b.ttl = Math.min(b.ttl, age + 300);
     }
-    const half = (b.width / 2) * scale;
-    const cx = Math.min(Math.max(x, half + 4), 960 - half - 4);
-    const shift = Math.round(((cx - x) / scale) * 10) / 10;
-    if (shift !== b.shift) {
-      b.shift = shift;
-      b.box.setAttribute("transform", shift ? `translate(${shift} 0)` : "");
-    }
-    // Perto do topo, o balão desce o necessário para continuar inteiro na tela.
-    const top = y - (BUBBLE_LIFT + b.height) * scale;
-    const dy = top < 4 ? 4 - top : 0;
-    const tr = `translate(${x.toFixed(1)} ${(y + dy).toFixed(1)}) scale(${scale.toFixed(3)})`;
-    if (b.node.getAttribute("transform") !== tr) b.node.setAttribute("transform", tr);
   }
 
   function onMessage(msg: ServerMessage): void {
@@ -1022,7 +1055,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const cls = [a.id === conn.memberId ? "me" : "", m.status === "away" ? "away" : "", seat ? "sitting" : "", mood].filter(Boolean).join(" ");
       if (a.node.getAttribute("class") !== cls) a.node.setAttribute("class", cls);
     }
-    for (const id of bubbles.keys()) placeBubble(id);
+    placeBubbles();
     if (reorder || needSort) {
       needSort = false;
       // Quem está mais à frente na grade (maior x + y) é desenhado por cima; móveis e bichos juntos.
@@ -1155,7 +1188,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     selectTab(kind === "live" ? "live" : "dj");
     $<HTMLElement>(kind === "live" ? "live-input" : "yt-query").focus();
   };
-  for (const t of TABS) $(`tab-${t}`).onclick = () => selectTab(t);
+  // As abas abrem uma gaveta por cima da sala; apertar a aba aberta (ou Esc) fecha (ADR 0027).
+  const openTab = (): Tab => TABS.find((t) => $(`tab-${t}`).getAttribute("aria-selected") === "true") ?? "chat";
+  for (const t of TABS) $(`tab-${t}`).onclick = () => selectTab(openTab() === t ? "chat" : t);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || openTab() === "chat" || document.querySelector("dialog[open]")) return;
+    selectTab("chat");
+  });
   $("share").onclick = async () => {
     const link = `${location.origin}/r/${conn.code}`;
     try {

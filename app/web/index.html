@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/room.css">
   <link rel="stylesheet" href="/pixel.css">
   <link rel="stylesheet" href="/camera.css">
+  <link rel="stylesheet" href="/layout.css">
 </head>
 <body>
   <!-- Início: criar uma sala -->
@@ -130,6 +131,8 @@
             <button id="screen-cta-btn" class="primary"></button>
           </div>
         </div>
+        <!-- Avisos da sala (quem entrou, link copiado…) que somem sozinhos; o histórico completo fica para leitores de tela. -->
+        <ul id="feed" class="feed" aria-hidden="true"></ul>
         <svg id="scene" viewBox="0 -380 960 820" preserveAspectRatio="xMidYMax meet" role="application" tabindex="0"
              aria-label="Sala. Clique num ladrilho para andar (num sofá ou pufe, para sentar) ou use as setas do teclado. Mais e menos dão zoom.">
           <!-- Cenário montado por web/scene-art.ts -->
@@ -147,12 +150,19 @@
       </div>
 
       <p id="player-note" class="player-note" role="status"></p>
+      <!-- Barra de baixo (ADR 0027): o chat é só esta barra; o que cada um diz sobe em balões na sala. -->
+      <div class="bottom-bar">
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
+          <button type="submit" aria-label="Enviar" class="send" data-icon="send"></button>
+        </form>
       <div class="booth-controls">
         <button id="meh" class="vote meh" aria-pressed="false" data-icon="down"><span>Meh</span> <span id="meh-n" class="n">0</span></button>
         <div class="reacts" id="reacts" role="group" aria-label="Reações"></div>
         <div class="reacts gestures" id="gestures" role="group" aria-label="Gestos"></div>
         <button id="woot" class="vote woot" aria-pressed="false" data-icon="up"><span>Curti!</span> <span id="woot-n" class="n">0</span></button>
         <button id="vote-skip" class="vote skip-vote music-only" aria-pressed="false" data-icon="skip"><span>Pular</span> <span id="vote-skip-n" class="n">0/3</span></button>
+      </div>
       </div>
 
     </main>
@@ -165,12 +175,8 @@
         <button id="tab-people" role="tab" aria-selected="false" aria-controls="people-panel">Pessoas</button>
         <button id="tab-furni" role="tab" aria-selected="false" aria-controls="furni-panel">Móveis</button>
       </div>
-      <section id="chat-panel" class="chat tab-panel" role="tabpanel" aria-labelledby="tab-chat">
+      <section id="chat-panel" class="chat tab-panel" role="tabpanel" aria-labelledby="tab-chat" aria-label="Histórico do chat">
         <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
-        <form id="chat-form" class="chat-form">
-          <input id="chat-input" maxlength="500" placeholder="Diga algo…" aria-label="Mensagem" autocomplete="off">
-          <button type="submit" aria-label="Enviar" class="send" data-icon="send"></button>
-        </form>
       </section>
         <section id="dj-panel" class="tab-panel music-only" role="tabpanel" aria-labelledby="tab-dj" hidden>
           <h2>Pedidos da sala · <span id="req-n">0</span></h2>
