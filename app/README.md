@@ -201,12 +201,18 @@ recurso (assim PRs abertos ao mesmo tempo não brigam por este README). Por exem
   perfil em outro aparelho, e apaga o perfil do servidor. Quem tiver o link entra como você.
 - Detalhes e riscos: [ADR 0011](../docs/adr/0011-perfil-que-dura.md).
 
+## Configuração (`app/.env`)
+
+- `npm run server`, `npm run dev` e `npm run public` leem `app/.env` sozinhos, se ele existir.
+- Copie `app/.env.example` para `app/.env` e preencha só o que usar. O `.env` fica fora do git.
+- Uma variável definida no terminal vence a do arquivo.
+
 ## Reprodução
 
 - Na aba Cabine, adicione faixas do catálogo local ou vídeos do YouTube. Use **Pôr no topo** para
   escolher a faixa que vai tocar na sua próxima vez como DJ.
 - Para buscar por título ou artista na própria sala, habilite a YouTube Data API v3 e configure
-  `YOUTUBE_API_KEY` no ambiente do servidor antes de iniciá-lo. A chave só é enviada pelo servidor a
+  `YOUTUBE_API_KEY` no ambiente do servidor antes de iniciá-lo (ou no arquivo `app/.env`, veja abaixo). A chave só é enviada pelo servidor a
   `www.googleapis.com`. A adição por link ou ID e o catálogo local funcionam sem a chave.
 - Cada pessoa toca no próprio navegador; o servidor só diz o que toca e quando começou.
 - Faixas locais tocam num `<audio>` com correção por velocidade (até ±5%) e salto acima de 200 ms.
