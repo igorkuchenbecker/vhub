@@ -3,8 +3,9 @@
 // Por cima do piso ficam as camadas vivas: tapetes, cursor do ladrilho, marcas de destino, a multidão
 // (bichos e móveis, ordenados pela profundidade) e os balões. Arte original do vhub.
 // Coordenadas: as da cena (viewBox do index.html); ladrilho <-> cena em shared/iso.ts.
-import { BOOTH, GRID, ORIGIN, TILE_H, TILE_W, toScreen } from "../shared/iso.ts";
+import { BOOTH, GRID, inBooth, ORIGIN, TILE_H, TILE_W, toScreen } from "../shared/iso.ts";
 import { NS } from "./ui.ts";
+import "./scene.css";
 
 type Attrs = Record<string, string | number>;
 export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Attrs = {}, parent?: Element): SVGElementTagNameMap[K] {
@@ -117,27 +118,84 @@ function floor(svg: SVGSVGElement): void {
   // Espessura do piso (a sala "flutua" na noite).
   el("polygon", { points: pts([[lx, ly], [bx, by], [bx, by + 12], [lx, ly + 12]]), fill: "#1c1740" }, g);
   el("polygon", { points: pts([[bx, by], [rx, ry], [rx, ry + 12], [bx, by + 12]]), fill: "#141032" }, g);
+  // Cada ladrilho tem uma luz por cima (classe dance-tile). Quanto mais gente curte a faixa, mais anéis
+  // da pista acendem a partir do centro (web/dance-floor.ts e scene.css); o anel 0-1 é a pista escura.
+  const lights = el("g", { id: "dance-lights", "pointer-events": "none" });
   for (let y = 0; y < GRID.rows; y++) {
     for (let x = 0; x < GRID.cols; x++) {
-      const dance = x >= 5 && x <= 8 && y >= 5 && y <= 8;
+      const ring = danceRing(x, y);
+      const dance = ring <= 1;
       const odd = (x + y) % 2 === 1;
       const fill = dance ? (odd ? "#3b2a7a" : "#2c2063") : odd ? "#4b3f8f" : "#43387f";
       el("polygon", { points: tilePoints(x, y), fill, stroke: "#2a2160", "stroke-width": 1 }, g);
-      if (dance) {
-        // Luz do ladrilho: cada um com seu atraso, para a pista piscar em ondas.
-        const delay = ((x * 7 + y * 13) % 10) * 0.17;
-        el("polygon", { points: tilePoints(x, y, 0, 0.12), fill: ["#ff4fd8", "#3cf2ff", "#4ef0a0", "#ffd36b"][(x * 3 + y) % 4]!, class: "dance-tile", style: `animation-delay: -${delay.toFixed(2)}s` }, g);
-      }
+      if (inBooth(x, y)) continue;
+      el("polygon", {
+        points: tilePoints(x, y, 0, 0.12),
+        fill: DANCE_COLORS[(x * 3 + y) % 4]!,
+        class: `dance-tile${odd ? " odd" : ""}`,
+        "data-ring": ring,
+        "data-x": x,
+        "data-y": y,
+      }, lights);
     }
   }
+  g.append(lights);
   // Brilho de pixel na borda da frente de cada ladrilho do contorno.
   el("polyline", { points: pts([[lx, ly], [bx, by], [rx, ry]]), fill: "none", stroke: "#7d6fe0", "stroke-width": 2 }, g);
   // Holofotes que passeiam pelo piso.
-  const lights = el("g", { id: "spots", "pointer-events": "none" }, svg);
+  const spots = el("g", { id: "spots", "pointer-events": "none" }, svg);
   const a = toScreen(3.5, 8.5);
   const b = toScreen(8.5, 3.5);
-  el("ellipse", { cx: a.x, cy: a.y, rx: 150, ry: 75, fill: "url(#g-spot)", class: "pool" }, lights);
-  el("ellipse", { cx: b.x, cy: b.y, rx: 150, ry: 75, fill: "url(#g-spot-cyan)", class: "pool alt" }, lights);
+  el("ellipse", { cx: a.x, cy: a.y, rx: 150, ry: 75, fill: "url(#g-spot)", class: "pool" }, spots);
+  el("ellipse", { cx: b.x, cy: b.y, rx: 150, ry: 75, fill: "url(#g-spot-cyan)", class: "pool alt" }, spots);
+}
+
+const DANCE_COLORS = ["#ff4fd8", "#3cf2ff", "#4ef0a0", "#ffd36b"] as const;
+/** Centro da pista de dança, em ladrilhos (meio da grade). */
+export const DANCE_CENTER = { x: GRID.cols / 2, y: GRID.rows / 2 } as const;
+
+/** Anel do ladrilho a partir do centro da pista: 0 e 1 são a pista 4 × 4 do meio; cresce para as bordas. */
+export function danceRing(x: number, y: number): number {
+  return Math.max(Math.abs(x + 0.5 - DANCE_CENTER.x), Math.abs(y + 0.5 - DANCE_CENTER.y)) - 0.5;
+}
+
+/**
+ * Globo espelhado pendurado em cima da pista, com feixes de luz que giram pelo chão quando a música toca.
+ * Fica atrás da multidão (quem passa embaixo aparece na frente) e não pega clique.
+ */
+function discoBall(svg: SVGSVGElement): SVGGElement {
+  const floorAt = toScreen(DANCE_CENTER.x - 0.5, DANCE_CENTER.y - 0.5);
+  // Feixes no chão: um disco achatado (escala 1 : 0,5, como o piso) que gira com pontinhos de luz.
+  const beams = el("g", { id: "beams", "pointer-events": "none", "aria-hidden": "true", transform: `translate(${floorAt.x} ${floorAt.y}) scale(1 0.5)` }, svg);
+  const spin = el("g", { class: "beam-spin" }, beams);
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const r = 70 + ((i * 53) % 150);
+    el("circle", { cx: Math.cos(a) * r, cy: Math.sin(a) * r, r: 6 + (i % 3) * 2, fill: DANCE_COLORS[i % 4]!, class: "beam" }, spin);
+  }
+  // O globo fica pendurado em cima da pista, à direita do palco (no meio, cairia na frente do DJ), e é
+  // desenhado por cima da multidão, porque está no alto.
+  const g = el("g", { id: "disco-ball", class: "disco-ball", "pointer-events": "none", "aria-hidden": "true", "shape-rendering": "crispEdges" });
+  const hang = toScreen(DANCE_CENTER.x + 2, DANCE_CENTER.y - 2);
+  const cx = hang.x;
+  const cy = hang.y - 150;
+  el("rect", { x: cx - 1, y: SCENE_TOP, width: 2, height: cy - 16 - SCENE_TOP, fill: "#8f87d8", opacity: 0.6 }, g);
+  el("circle", { cx, cy, r: 17, fill: "#2b2a5e" }, g);
+  // Facetas em xadrez que "giram": duas camadas trocam de lugar no ritmo (scene.css).
+  const clip = el("clipPath", { id: "disco-clip" }, g);
+  el("circle", { cx, cy, r: 16 }, clip);
+  const facets = el("g", { "clip-path": "url(#disco-clip)" }, g);
+  for (const [layer, shift] of [["facets-a", 0], ["facets-b", 4]] as const) {
+    const lg = el("g", { class: layer }, facets);
+    for (let i = -5; i <= 4; i++) {
+      for (let j = -4; j <= 3; j++) {
+        if ((i + j) % 2) continue;
+        el("rect", { x: cx + i * 4 + shift, y: cy + j * 4, width: 4, height: 4, fill: (i * 7 + j * 3) % 5 === 0 ? "#ffffff" : "#b9f3ff", opacity: 0.85 }, lg);
+      }
+    }
+  }
+  el("circle", { cx: cx - 6, cy: cy - 6, r: 3, fill: "#ffffff", class: "disco-glint" }, g);
+  return g;
 }
 
 /** Caixa isométrica sobre os ladrilhos [x0,x1]×[y0,y1], de `lift` até `lift + h` pixels. */
@@ -197,9 +255,11 @@ export function buildScene(svg: SVGSVGElement): void {
   el("g", { id: "rugs" }, svg);
   el("polygon", { id: "tile-cursor", points: tilePoints(0, 0), class: "tile-cursor", visibility: "hidden", "pointer-events": "none" }, svg);
   booth(svg);
+  const ball = discoBall(svg);
   el("g", { id: "marks", "pointer-events": "none" }, svg);
   el("g", { id: "crowd" }, svg);
   el("g", { id: "ghost", "pointer-events": "none" }, svg);
+  svg.append(ball);
   el("rect", { x: -1520, y: SCENE_TOP, width: SCENE_W + 3040, height: SCENE_H - SCENE_TOP, fill: "url(#g-vignette)", "pointer-events": "none" }, svg);
   el("g", { id: "bubbles", "pointer-events": "none", "aria-hidden": "true" }, svg);
 }

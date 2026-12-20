@@ -94,9 +94,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 /* Sala isométrica (ADR 0016): pixel art com bordas retas; luzes da pista e dos móveis só com música. */
 .tile-cursor { fill: rgba(255, 255, 255, .08); stroke: #ffd36b; stroke-width: 2; shape-rendering: crispEdges; }
 .decorating .tile-cursor { stroke: #3cf2ff; }
-.dance-tile { opacity: .12; }
-.playing .dance-tile { animation: dance-tile 1.7s steps(2, jump-none) infinite; }
-@keyframes dance-tile { from { opacity: .08; } to { opacity: .5; } }
+/* Luzes da pista (.dance-tile), globo e caixas no ritmo: web/scene.css (ADR 0024). */
 .neon-trim { animation: trim 3s ease-in-out infinite alternate; }
 .neon-trim.alt { animation-delay: -1.5s; }
 @keyframes trim { from { opacity: .7; } to { opacity: 1; } }
@@ -114,7 +112,6 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px
 .furni-lava .blob.alt { animation-duration: 5.5s; animation-direction: alternate-reverse; }
 @keyframes blob { from { transform: translateY(0); } to { transform: translateY(14px); } }
 .furni-lava .lamp-glow { animation: trim 2.5s ease-in-out infinite alternate; }
-.playing .furni-globo .sparkle { animation: trim .3s steps(2, jump-none) infinite alternate; }
 .furni-planta .leaves { transform-box: fill-box; transform-origin: 50% 100%; }
 .playing .furni-planta .leaves { animation: groove 1.8s ease-in-out infinite alternate; }
 /* Sentado: as pernas somem no assento. */

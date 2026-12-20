@@ -29,6 +29,7 @@ import { mountRanking } from "./ranking.ts";
 import { medalBadge } from "./medal.ts";
 import { medalFor, medalLabel } from "../shared/medals.ts";
 import { buildScene, DJ_SPOT, tilePoints } from "./scene-art.ts";
+import { mountDanceFloor } from "./dance-floor.ts";
 import { drawFurni } from "./furni-art.ts";
 import { mountFurniEditor } from "./furni-editor.ts";
 import { mountSpotifyPanel } from "./spotify-panel.ts";
@@ -125,6 +126,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const sceneSvg = $<SVGSVGElement>("scene");
   buildScene(sceneSvg);
+  const danceFloor = mountDanceFloor(sceneSvg, reducedMotion);
   const editor = mountFurniEditor(conn, { openShop: () => shop.open(), showTab: (on) => selectTab(on ? "furni" : "chat") });
   /** Móveis desenhados, por id; `key` muda quando o móvel muda de lugar ou gira. */
   const furniNodes = new Map<string, { node: SVGGElement; key: string; depth: number }>();
@@ -185,6 +187,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     $("now-label").textContent = kind === "live" ? "No telão" : paused ? "Sala pausada" : "Tocando agora";
     $("now-title").textContent = title;
     $("app").classList.toggle("playing", Boolean(r?.playback && !paused));
+    danceFloor.update(r?.playback ?? undefined, Boolean(r?.playback && !paused), r?.votes.woot.length ?? 0, conn.members.size, conn.serverNow());
     $("screen-idle").classList.toggle("paused", (!r?.playback && !r?.live) || paused);
     $("count").textContent = String(conn.members.size);
     $("owner-tools").hidden = conn.role !== "owner";
@@ -757,7 +760,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     const before = prevVotes;
     prevVotes = v;
     if (!before) return;
-    for (const id of v.woot) if (!before.woot.includes(id)) reactBody(id, "woot");
+    for (const id of v.woot) {
+      if (before.woot.includes(id)) continue;
+      reactBody(id, "woot");
+      // Onda de luz pela pista a partir de quem curtiu (ADR 0024).
+      const at = avatars.get(id);
+      if (at) danceFloor.woot(Math.round(at.x), Math.round(at.y));
+    }
     for (const id of v.meh) if (!before.meh.includes(id)) reactBody(id, "meh");
   }
 

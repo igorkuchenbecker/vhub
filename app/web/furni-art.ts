@@ -84,6 +84,11 @@ function caixa(g: SVGGElement, x: number, y: number): void {
     el("ellipse", { cx, cy, rx: r, ry: r * 0.9, fill: "#0b0920", stroke: "#3cf2ff", "stroke-width": 1.5, class: "cone" }, g);
     el("ellipse", { cx, cy, rx: r * 0.35, ry: r * 0.3, fill: "#4ef0a0", class: "cone" }, g);
   }
+  // Fileira de luzinhas na face da direita: piscam na batida e todas juntas num "Curti!" (scene.css).
+  for (let i = 0; i < 4; i++) {
+    const [lx, ly] = at(x + 0.86, y + 0.28 + i * 0.15, 38);
+    el("rect", { x: lx - 2, y: ly - 2, width: 3, height: 3, fill: ["#ff4fd8", "#3cf2ff", "#4ef0a0", "#ffd36b"][i]!, class: `led${i % 2 ? " alt" : ""}` }, g);
+  }
 }
 
 function tapete(g: SVGGElement, x: number, y: number, rot: Rot): void {
