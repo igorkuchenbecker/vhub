@@ -269,6 +269,31 @@ export class ProfileStore {
     return { xp: Number(row.xp), points: Number(row.xp) - Number(row.points_spent), owned: [...this.owned(id)] };
   }
 
+  /**
+   * Troca (ADR 0019) numa transação: cada item precisa ser de quem o oferece e o outro ainda não pode
+   * tê-lo. Se qualquer item falhar, nada muda. O preço pago fica registrado na linha, como estava.
+   */
+  trade(a: string, itemsA: readonly string[], b: string, itemsB: readonly string[]): boolean {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const has = this.db.prepare("SELECT 1 FROM inventory WHERE profile_id = ? AND item_id = ?");
+      const ok =
+        itemsA.every((i) => has.get(a, i) && !has.get(b, i)) &&
+        itemsB.every((i) => has.get(b, i) && !has.get(a, i)) &&
+        (itemsA.length > 0 || itemsB.length > 0);
+      if (ok) {
+        const move = this.db.prepare("UPDATE inventory SET profile_id = ? WHERE profile_id = ? AND item_id = ?");
+        for (const i of itemsA) move.run(b, a, i);
+        for (const i of itemsB) move.run(a, b, i);
+      }
+      this.db.exec(ok ? "COMMIT" : "ROLLBACK");
+      return ok;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   /** Compra com preço fixo, numa transação. Devolve o motivo quando não dá. */
   buy(id: string, itemId: string, now: number): { ok: true } | { ok: false; reason: "item" | "owned" | "level" | "points" } {
     const item = COSMETIC_BY_ID.get(itemId);

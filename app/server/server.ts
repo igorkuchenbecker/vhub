@@ -26,6 +26,7 @@ import type { ProfileStore } from "./profiles.ts";
 import type { RoomStore } from "./room-store.ts";
 import { RateLimiter } from "./rate.ts";
 import { Registry } from "./registry.ts";
+import { isTradeAction, TradeDesk, type TradeDone } from "./trades.ts";
 import { sameSecret, type LocalTrackInfo, type Out, type Room } from "./room.ts";
 
 export interface ServerOptions {
@@ -138,6 +139,39 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
    */
   const seatProfile = new Map<string, string>();
   const profileSeat = new Map<string, string>();
+  /** Balcão de trocas de cada sala (ADR 0019); só existe com perfis ligados. */
+  const desks = new Map<string, TradeDesk>();
+  function deskOf(room: Room): TradeDesk | null {
+    const store = opts.profiles;
+    if (!store) return null;
+    let desk = desks.get(room.id);
+    if (!desk) {
+      desk = new TradeDesk({
+        profileOf: (m) => seatProfile.get(`${room.id}/${m}`) ?? null,
+        isConnected: (m) => room.isConnected(m),
+        owned: (pid) => store.owned(pid),
+        commit: (a, ia, b, ib) => store.trade(a, ia, b, ib),
+      });
+      desks.set(room.id, desk);
+    }
+    return desk;
+  }
+  /** Depois da troca no banco: cada vaga passa a ter (e a poder equipar) o que recebeu. */
+  function applyTrade(room: Room, done: TradeDone): Out[] {
+    const out: Out[] = [];
+    for (const [from, to, items] of [[done.a, done.b, done.itemsA], [done.b, done.a, done.itemsB]] as const) {
+      for (const item of items) {
+        out.push(...room.removeOwned(from, item));
+        room.addOwned(to, item);
+      }
+    }
+    for (const id of [done.a, done.b]) {
+      const pid = seatProfile.get(`${room.id}/${id}`);
+      const m = room.member(id);
+      if (pid && m) opts.profiles!.saveProfile(pid, m, now());
+    }
+    return out;
+  }
 
   function deliver(room: Room, out: Out[]): void {
     for (const o of out) {
@@ -363,6 +397,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     let memberId: string | null = null;
     /** Perfil que dura desta conexão (ADR 0011), se o hello trouxe id e segredo válidos. */
     let profileId: string | null = null;
+    const tradeLimit = new RateLimiter(20, 10_000);
     const sendNow = (msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     const fail = (message: string) => {
       sendNow({ type: "error", message });
@@ -418,6 +453,15 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       if (opts.disableTwitch && msg.action.type === "set-live" && msg.action.provider === "twitch") {
         return sendNow({ type: "rejected", actionId: msg.id, reason: "unavailable" });
       }
+      if (isTradeAction(msg.action)) {
+        const desk = deskOf(room);
+        if (!desk) return sendNow({ type: "rejected", actionId: msg.id, reason: "unavailable" });
+        if (typeof msg.id !== "string" || !tradeLimit.allow(now())) return sendNow({ type: "rejected", actionId: String(msg.id), reason: "rate-limited" });
+        const r = desk.act(memberId, msg.action);
+        if ("reject" in r) return sendNow({ type: "rejected", actionId: msg.id, reason: r.reject });
+        deliver(room, [...r.out, ...(r.done ? applyTrade(room, r.done) : [])]);
+        return;
+      }
       const before = room.code;
       const { out, disconnect } = room.act(memberId, msg.id, msg.baseVersion, msg.action, now());
       registry.syncCode(room, before);
@@ -434,6 +478,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         const s = conns?.get(id);
         conns?.delete(id);
         s?.close(4001, "removido");
+        deliver(room, desks.get(room.id)?.leave(id) ?? []);
       }
     });
 
@@ -449,7 +494,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         seatProfile.delete(seatKey);
         if (profileSeat.get(pid) === seatKey) profileSeat.delete(pid);
       }
-      deliver(room, room.disconnect(memberId, now()));
+      deliver(room, [...(desks.get(room.id)?.leave(memberId) ?? []), ...room.disconnect(memberId, now())]);
     });
   });
 
@@ -458,6 +503,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     for (const room of registry.all()) deliver(room, room.tick(t));
     for (const id of registry.sweep(t)) {
       sockets.delete(id);
+      desks.delete(id);
       opts.rooms?.delete(id);
     }
     if (createLimits.size > 10_000) createLimits.clear();

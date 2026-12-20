@@ -173,6 +173,9 @@ continua na sala, mas não ouve.
   no mesmo link. O dono de qualquer sala dá um nome e marca "Mostrar na lista" (aba Pessoas) para ela aparecer
   em **Salas abertas**, onde qualquer um entra sem convite. `VHUB_QUARTOS=off` desliga os quartos.
   [ADR 0018](../docs/adr/0018-quarto-proprio-e-salas-abertas.md).
+- **Trocas:** na aba Pessoas, **trocar** abre uma janela para os dois: cada um marca os cosméticos que oferece
+  e confirma; mudar a oferta desfaz as confirmações, e a troca só acontece com as duas. Precisa de perfil salvo.
+  [ADR 0019](../docs/adr/0019-trocas.md).
 
 ## Atualizar sem perder a sala
 

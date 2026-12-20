@@ -200,6 +200,21 @@ export interface SongRequest {
   at: number;
 }
 
+/** Troca entre duas pessoas (ADR 0019): cada lado oferece itens e confirma; mudar a oferta desfaz as confirmações. */
+export interface TradeSide {
+  memberId: string;
+  items: string[];
+  ready: boolean;
+}
+export interface TradeView {
+  id: string;
+  a: TradeSide;
+  b: TradeSide;
+}
+export type TradeResult = "done" | "cancelled" | "left" | "failed";
+/** Itens por lado numa troca. */
+export const MAX_TRADE_ITEMS = 12;
+
 export interface Profile {
   name: string;
   color: string;
@@ -262,7 +277,12 @@ export type Action =
   | { type: "set-role"; memberId: string; role: "mod" | "member" }
   | { type: "new-link" }
   /** Só o dono: nome da sala e se ela aparece na lista de salas abertas (ADR 0018). */
-  | { type: "set-listing"; listed: boolean; name: string };
+  | { type: "set-listing"; listed: boolean; name: string }
+  // Trocas (ADR 0019): só entre perfis salvos, na mesma sala.
+  | { type: "trade-open"; with: string }
+  | { type: "trade-offer"; items: string[] }
+  | { type: "trade-ready"; ready: boolean }
+  | { type: "trade-cancel" };
 
 export type ClientMessage =
   | {
@@ -317,6 +337,8 @@ export type ServerMessage =
   | { type: "playlist"; tracks: Track[] }
   | { type: "link"; code: string }
   | { type: "rejected"; actionId: string; reason: RejectReason }
+  /** Troca em andamento de quem recebe (null = nenhuma); `result` diz como a anterior acabou. */
+  | { type: "trade"; trade: TradeView | null; result?: TradeResult }
   | { type: "kicked" }
   | { type: "error"; message: string };
 
