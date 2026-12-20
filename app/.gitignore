@@ -3,3 +3,4 @@ dist/
 web/public/audio/*.wav
 measure/out/
 data/
+.env

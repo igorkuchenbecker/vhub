@@ -60,6 +60,7 @@ console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
 console.log(rooms ? `Salas guardadas no mesmo arquivo: ${server.restored} sala(s) voltaram e esperam as pessoas reconectarem.` : "Salas não são guardadas: reiniciar apaga as salas.");
 if (profiles) console.log(homesOff ? "Quartos desligados (VHUB_QUARTOS=off): só cria sala quem tem a chave de anfitrião." : "Quartos ligados: cada perfil salvo pode abrir o próprio quarto (VHUB_QUARTOS=off desliga).");
+console.log(youtubeKey ? "Busca do YouTube ligada (YOUTUBE_API_KEY configurada)." : "Busca do YouTube desligada: defina YOUTUBE_API_KEY para ligar (link ou ID continuam funcionando).");
 console.log(spotifyClientId ? "Spotify ligado (SPOTIFY_CLIENT_ID configurado)." : "Spotify desligado: defina SPOTIFY_CLIENT_ID para ligar.");
 if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala viram 10 s.");
 if (isPublic) {

@@ -9,11 +9,11 @@
   },
   "scripts": {
     "gen:audio": "node scripts/gen-audio.ts",
-    "server": "node server/main.ts",
+    "server": "node --env-file-if-exists=.env server/main.ts",
     "web": "vite",
     "dev": "node scripts/dev.ts",
     "build": "npm run gen:audio && vite build",
-    "public": "npm run build && node server/main.ts --public",
+    "public": "npm run build && node --env-file-if-exists=.env server/main.ts --public",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
