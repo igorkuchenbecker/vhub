@@ -12,11 +12,9 @@
   .cam-ctl { gap: 4px; }
   .cam-ctl button { min-width: 34px; min-height: 34px; padding: 2px 8px; }
 }
-/* Celular em pé: a sala ganha altura (a página rola até o chat) e os botões de voto e reação viram uma
-   faixa só, que rola de lado, em vez de três fileiras que espremiam a cena. */
+/* Celular em pé: os botões de voto e reação viram uma faixa só, que rola de lado, em vez de três
+   fileiras que espremiam a cena. */
 @media (max-width: 560px) {
-  .app:not(.live) { grid-template-rows: auto minmax(520px, 80dvh) minmax(320px, 1fr); }
-  .app:not(.live) .stage-wrap > .tv { min-height: 340px; }
   .booth-controls { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
   .booth-controls > * { flex: none; }
   .booth-controls .vote { min-height: 40px; padding: 6px 12px; }

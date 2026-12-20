@@ -72,13 +72,11 @@ await ana.screenshot({ path: `${outDir}/sala-ana.png` });
 await owner.click("#tab-people");
 await owner.locator("#people li", { hasText: "Bia" }).getByRole("button", { name: "silenciar" }).click();
 await bia.waitForFunction(() => window.__vhub.me()?.muted === true);
-await bia.click("#tab-chat");
 await bia.fill("#chat-input", "posso falar?");
 await bia.press("#chat-input", "Enter");
 await bia.waitForFunction(() => [...document.querySelectorAll(".chat-log .system")].some((l) => l.textContent.includes("silenciado")));
 
-// Vídeo do YouTube entra na lista com duração provisória
-await ana.click("#tab-dj");
+// Vídeo do YouTube entra na lista com duração provisória (a aba Cabine da Ana segue aberta: apertar de novo fecha)
 await ana.fill("#yt-input", "https://youtu.be/dQw4w9WgXcQ");
 await ana.press("#yt-input", "Enter");
 await ana.waitForFunction(() => window.__vhub.playlist.some((t) => t.provider === "youtube" && !t.durationKnown));
