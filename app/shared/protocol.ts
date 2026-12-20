@@ -167,6 +167,25 @@ export interface RoomState {
   /** Pedidos da sala, já ordenados: mais votos primeiro; empate, o mais antigo. */
   requests: SongRequest[];
   live: LiveChannel | null;
+  /** Nome que o dono deu à sala (ADR 0018); vazio = sem nome. */
+  name?: string;
+  /** Aparece na lista de salas abertas: quem vê a lista entra sem convite. */
+  listed?: boolean;
+  /** Quarto de alguém (sala que pertence a um perfil e volta sempre com o mesmo link). */
+  home?: boolean;
+}
+
+/** Uma sala na lista de salas abertas (GET /api/rooms/open). */
+export interface OpenRoom {
+  code: string;
+  kind: RoomKind;
+  name: string;
+  home: boolean;
+  ownerName: string;
+  ownerAvatar?: AvatarLook;
+  people: number;
+  /** O que está tocando, se algo. */
+  playing?: string;
 }
 
 /** Faixa que alguém pediu para a sala; quem quiser vota para ela subir na fila. */
@@ -241,7 +260,9 @@ export type Action =
   | { type: "mute"; memberId: string; muted: boolean }
   | { type: "remove-dj"; memberId: string }
   | { type: "set-role"; memberId: string; role: "mod" | "member" }
-  | { type: "new-link" };
+  | { type: "new-link" }
+  /** Só o dono: nome da sala e se ela aparece na lista de salas abertas (ADR 0018). */
+  | { type: "set-listing"; listed: boolean; name: string };
 
 export type ClientMessage =
   | {
