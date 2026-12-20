@@ -1,6 +1,7 @@
 // Arte dos móveis (ADR 0016): pixel art isométrica desenhada por código, original do vhub.
 // Cada móvel é desenhado em coordenadas da cena, sobre os ladrilhos que ocupa (shared/furniture.ts).
-import { size, type FurniKind, type PlacedFurni, type Rot } from "../shared/furniture.ts";
+import { FURNI_BY_KIND, placeOf, size, type FurniKind, type PlacedFurni, type Rot } from "../shared/furniture.ts";
+import { drawWallItem, drawWallpaper, FLOORS, WALL_ITEM_BOX, WALL_TILE, wallPlane } from "./decor-art.ts";
 import { corner, el, isoBox, pts, tilePoints } from "./scene-art.ts";
 import { NS } from "./ui.ts";
 
@@ -118,7 +119,8 @@ function globo(g: SVGGElement, x: number, y: number): void {
   }
 }
 
-const DRAW: Record<FurniKind, (g: SVGGElement, x: number, y: number, rot: Rot) => void> = {
+/** Móveis de chão. Itens de parede, papéis e pisos ficam em web/decor-art.ts (ADR 0025). */
+const DRAW: Partial<Record<FurniKind, (g: SVGGElement, x: number, y: number, rot: Rot) => void>> = {
   pufe, sofa, mesinha, planta, lava, caixa, tapete, globo,
 };
 
@@ -127,31 +129,76 @@ export function drawFurni(f: Spot, opts: { ghost?: "ok" | "bad" } = {}): SVGGEle
   const g = document.createElementNS(NS, "g") as SVGGElement;
   g.setAttribute("class", `furni furni-${f.kind}${opts.ghost ? ` ghost ghost-${opts.ghost}` : ""}`);
   g.setAttribute("shape-rendering", "crispEdges");
+  if (placeOf(f.kind) === "wall") {
+    // Pendurado na parede: desenhado no plano dela, a partir da posição do item.
+    const w = FURNI_BY_KIND.get(f.kind)!.w;
+    const plane = wallPlane(g, f.rot, f.rot === 0 ? f.x : f.y, w);
+    drawWallItem(plane, f.kind, { width: w * WALL_TILE, ghost: Boolean(opts.ghost) });
+    return g;
+  }
   if (opts.ghost) {
     const { w, d } = size(f.kind, f.rot);
     for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) el("polygon", { points: tilePoints(f.x + i, f.y + j), class: "ghost-tile" }, g);
   }
-  DRAW[f.kind](g, f.x, f.y, f.rot);
+  DRAW[f.kind]?.(g, f.x, f.y, f.rot);
   return g;
 }
 
 /** Altura de cada móvel acima do chão (pixels da cena), para a miniatura não sobrar espaço. */
-const TALL: Record<FurniKind, number> = { pufe: 16, sofa: 38, mesinha: 36, planta: 58, lava: 50, caixa: 50, tapete: 4, globo: 84 };
+const TALL: Partial<Record<FurniKind, number>> = { pufe: 16, sofa: 38, mesinha: 36, planta: 58, lava: 50, caixa: 50, tapete: 4, globo: 84 };
 
 /** Miniatura do móvel (para a loja e o inventário), num SVG próprio. */
 export function furniThumb(kind: FurniKind, px = 64): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg") as SVGSVGElement;
+  svg.setAttribute("width", String(px));
+  svg.setAttribute("height", String(px));
+  svg.setAttribute("aria-hidden", "true");
+  const place = placeOf(kind);
+  if (place === "wall") {
+    // De frente, como num catálogo.
+    const w = FURNI_BY_KIND.get(kind)!.w * WALL_TILE;
+    const h = WALL_ITEM_BOX.bottom - WALL_ITEM_BOX.top;
+    const side = Math.max(w, h);
+    svg.setAttribute("viewBox", `${w / 2 - side / 2} ${WALL_ITEM_BOX.top - (side - h) / 2} ${side} ${side}`);
+    const g = document.createElementNS(NS, "g") as SVGGElement;
+    g.setAttribute("shape-rendering", "crispEdges");
+    drawWallItem(g, kind, { inScene: false });
+    svg.append(g);
+    return svg;
+  }
+  if (place === "wallpaper") {
+    svg.setAttribute("viewBox", "0 -128 128 128");
+    const g = document.createElementNS(NS, "g") as SVGGElement;
+    g.setAttribute("shape-rendering", "crispEdges");
+    drawWallpaper(g, kind, 2, 128, 0);
+    svg.append(g);
+    return svg;
+  }
+  if (place === "flooring") {
+    // Pedaço de 3 × 3 ladrilhos.
+    const style = FLOORS[kind];
+    const [lx] = corner(0, 3);
+    const [rx] = corner(3, 0);
+    const [, ty] = corner(0, 0);
+    const [, by] = corner(3, 3);
+    svg.setAttribute("viewBox", `${lx} ${ty - (rx - lx - (by - ty)) / 2} ${rx - lx} ${rx - lx}`);
+    const g = document.createElementNS(NS, "g") as SVGGElement;
+    g.setAttribute("shape-rendering", "crispEdges");
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+      el("polygon", { points: tilePoints(x, y), fill: style?.fill(x, y) ?? "#43387f", stroke: style?.stroke ?? "#2a2160", "stroke-width": 1 }, g);
+      style?.detail?.(g, x, y, (inset) => tilePoints(x, y, 0, inset));
+    }
+    svg.append(g);
+    return svg;
+  }
   const { w, d } = size(kind, 0);
   // Moldura em volta do móvel colocado no ladrilho (0, 0).
   const [lx] = corner(0, d);
   const [rx] = corner(w, 0);
   const [, by] = corner(w, d);
   const [, ty] = corner(0, 0);
-  const top = ty - TALL[kind];
+  const top = ty - (TALL[kind] ?? 40);
   svg.setAttribute("viewBox", `${lx - 4} ${top} ${rx - lx + 8} ${by - top + 4}`);
-  svg.setAttribute("width", String(px));
-  svg.setAttribute("height", String(px));
-  svg.setAttribute("aria-hidden", "true");
   svg.append(drawFurni({ kind, x: 0, y: 0, rot: 0 }));
   return svg;
 }

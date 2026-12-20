@@ -1,8 +1,11 @@
 // Decorar a sala (ADR 0016): painel "Móveis" com o inventário, prévia do móvel no ladrilho, girar,
 // mover e guardar. Enquanto o painel está aberto, clicar na sala decora em vez de andar.
-import { canPlace, floorMap, FURNI_BY_KIND, FURNITURE, type FurniKind, type PlacedFurni, type Rot } from "../shared/furniture.ts";
+import {
+  canHang, canPlace, coversOf, floorMap, FURNI_BY_KIND, FURNITURE, isCover, placeOf, WALL_START, wallSpot,
+  type FurniKind, type PlacedFurni, type Rot,
+} from "../shared/furniture.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
-import type { Tile } from "../shared/iso.ts";
+import { GRID, ORIGIN, TILE_W, type Tile } from "../shared/iso.ts";
 import type { RoomConnection } from "./connection.ts";
 import { drawFurni, furniThumb } from "./furni-art.ts";
 import { store } from "./store.ts";
@@ -34,6 +37,8 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
   const inv = $("furni-inv");
   const actions = $("furni-actions");
   const ghost = $<SVGGElement>("ghost");
+  const scene = $<SVGSVGElement>("scene");
+  const covers = $("furni-covers");
   let open = false;
   let placing: Placing | null = null;
   let selected: string | null = null;
@@ -70,6 +75,7 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
     if (!f) return;
     const def = FURNI_BY_KIND.get(f.kind);
     $("furni-sel-name").textContent = f.owner === me()?.tag ? (def?.name ?? f.kind) : `${def?.name ?? f.kind} de ${f.ownerName}`;
+    $("furni-rotate").hidden = placeOf(f.kind) !== "floor"; // item de parede: a parede escolhe o lado
   }
 
   function render(): void {
@@ -85,6 +91,7 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
       say("Este é o quarto de outra pessoa: só o dono coloca móveis aqui. Abra o seu em Meu quarto, na página inicial.");
       return;
     }
+    renderCovers();
     const stored = conn.inventory.filter((f) => f.roomId === null);
     const elsewhere = conn.inventory.filter((f) => f.roomId !== null && !conn.furni.some((p) => p.id === f.id)).length;
     if (!placing && !selected) {
@@ -118,17 +125,101 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
     }
   }
 
+  /** Papel de parede e piso em uso: não têm um nó para clicar, então aparecem aqui com "Guardar" (ADR 0025). */
+  function renderCovers(): void {
+    const c = coversOf(conn.furni);
+    const rows = (["wallpaper", "flooring"] as const).flatMap((k) => {
+      const f = c[k];
+      if (!f) return [];
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      const def = FURNI_BY_KIND.get(f.kind);
+      name.textContent = `${k === "wallpaper" ? "Parede" : "Piso"}: ${def?.name ?? f.kind}${f.owner === me()?.tag ? "" : ` (de ${f.ownerName})`}`;
+      li.append(name);
+      if (canEdit(f)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Guardar";
+        b.onclick = () => {
+          const id = conn.act({ type: "pickup-furni", furniId: f.id });
+          pending = { id, text: "Não deu para guardar agora." };
+        };
+        li.append(b);
+      }
+      return [li];
+    });
+    covers.replaceChildren(...rows);
+  }
+
+  /** Papel de parede ou piso: aplica na hora, sem lugar para escolher. */
+  function applyCover(kind: FurniKind, itemId: string): void {
+    if (!conn.isMod()) {
+      say("Papel de parede e piso mudam a sala toda: só o dono da sala (ou a moderação) troca. No seu quarto, você é o dono.");
+      return;
+    }
+    const id = conn.act({ type: "place-furni", itemId, x: 0, y: 0, rot: 0 });
+    pending = { id, text: "Não deu para trocar agora." };
+    say(`${FURNI_BY_KIND.get(kind)?.name} aplicado. O que estava antes volta para o inventário.`);
+  }
+
   function startPlacing(p: Placing): void {
+    if (isCover(p.kind)) {
+      if (p.itemId) applyCover(p.kind, p.itemId);
+      return;
+    }
     placing = p;
     select(null);
-    say(`${FURNI_BY_KIND.get(p.kind)?.name}: clique no chão para pôr. R gira, Esc cancela.`);
+    say(placeOf(p.kind) === "wall"
+      ? `${FURNI_BY_KIND.get(p.kind)?.name}: aponte para uma das paredes do fundo e clique. Esc cancela.`
+      : `${FURNI_BY_KIND.get(p.kind)?.name}: clique no chão para pôr. R gira, Esc cancela.`);
     drawGhost();
     render();
   }
 
   function fits(p: Placing, at: Tile): boolean {
+    if (placeOf(p.kind) === "wall") return canHang(conn.furni, p.kind, at.x, at.y, p.rot, p.furniId);
     return canPlace(floorMap(conn.furni, p.furniId), p.kind, at.x, at.y, p.rot);
   }
+
+  /**
+   * Item de parede: a parede é a do lado da tela em que o ponteiro está (esquerda ou direita da quina de
+   * trás) e a posição é a coluna (ou linha) embaixo dele. Vale em cima da parede ou do chão perto dela.
+   */
+  function wallAt(ev: PointerEvent | MouseEvent, kind: FurniKind): { at: Tile; rot: Rot } | null {
+    const ctm = scene.getScreenCTM();
+    if (!ctm) return null;
+    const pt = scene.createSVGPoint();
+    pt.x = ev.clientX;
+    pt.y = ev.clientY;
+    const p = pt.matrixTransform(ctm.inverse());
+    const rot: Rot = p.x >= ORIGIN.x ? 0 : 1;
+    const w = FURNI_BY_KIND.get(kind)?.w ?? 1;
+    const len = rot === 0 ? GRID.cols : GRID.rows;
+    const raw = Math.floor(Math.abs(p.x - ORIGIN.x) / (TILE_W / 2) - (w - 1) / 2);
+    // Na parede da esquerda, a posição cresce para a esquerda da tela (y maior = mais à frente).
+    const pos = Math.min(Math.max(raw, WALL_START), len - w);
+    const s = wallSpot({ rot, pos });
+    return { at: { x: s.x, y: s.y }, rot };
+  }
+
+  scene.addEventListener("pointermove", (ev) => {
+    if (!open || !placing || placeOf(placing.kind) !== "wall" || ev.pointerType === "touch") return;
+    const w = wallAt(ev, placing.kind);
+    if (!w) return;
+    if (placing.at && placing.at.x === w.at.x && placing.at.y === w.at.y && placing.rot === w.rot) return;
+    placing.at = w.at;
+    placing.rot = w.rot;
+    drawGhost();
+  });
+  // No toque não há ponteiro passando: o próprio toque escolhe o lugar (antes do clique da sala).
+  scene.addEventListener("pointerdown", (ev) => {
+    if (!open || !placing || placeOf(placing.kind) !== "wall") return;
+    const w = wallAt(ev, placing.kind);
+    if (w) {
+      placing.at = w.at;
+      placing.rot = w.rot;
+    }
+  });
 
   function drawGhost(): void {
     ghost.replaceChildren();
@@ -137,13 +228,14 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
   }
 
   function rotate(): void {
+    if (placing && placeOf(placing.kind) === "wall") return; // a parede é escolhida pelo ponteiro
     if (placing) {
       placing.rot = placing.rot === 0 ? 1 : 0;
       drawGhost();
       return;
     }
     const f = selected ? conn.furni.find((x) => x.id === selected) : undefined;
-    if (!f) return;
+    if (!f || placeOf(f.kind) !== "floor") return;
     const id = conn.act({ type: "move-furni", furniId: f.id, x: f.x, y: f.y, rot: f.rot === 0 ? 1 : 0 });
     pending = { id, text: "Girado assim ele não cabe aqui." };
   }
@@ -180,9 +272,13 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
     setOpen,
     onSceneClick(tile, furniId) {
       if (placing) {
+        const onWall = placeOf(placing.kind) === "wall";
+        if (onWall) tile = placing.at;
         if (!tile) return;
         if (!fits(placing, tile)) {
-          say("Não cabe aí: precisa de chão livre, fora do palco do DJ.");
+          say(onWall
+            ? "Não cabe aí: precisa de parede livre, longe do telão (depois do palco do DJ)."
+            : "Não cabe aí: precisa de chão livre, fora do palco do DJ.");
           return;
         }
         const p = placing;
@@ -203,7 +299,7 @@ export function mountFurniEditor(conn: RoomConnection, opts: { openShop(): void;
       }
     },
     onHover(tile) {
-      if (!placing) return;
+      if (!placing || placeOf(placing.kind) === "wall") return;
       const same = placing.at && tile && placing.at.x === tile.x && placing.at.y === tile.y;
       if (same || (!placing.at && !tile)) return;
       placing.at = tile;
