@@ -13,8 +13,8 @@
   10 min, ADR 0014), o próximo "Meu quarto" remonta o quarto com o **mesmo id, link e chave**; assim os
   móveis guardados com o id da sala (ADR 0016) voltam junto.
 - Um quarto por perfil. Abrir o quarto **não exige a chave de anfitrião**: é o que dá sentido a cada
-  pessoa ter o seu. `VHUB_QUARTOS=off` desliga (aí só cria sala quem tem a chave). PENDÊNCIA: o Igor
-  escolhe entre isso e exigir a chave também para quartos.
+  pessoa ter o seu (o Igor escolheu "qualquer perfil salvo" em 2026-12-20). `VHUB_QUARTOS=off` desliga
+  (aí só cria sala quem tem a chave).
 - **Lista de salas abertas:** o dono de qualquer sala dá um nome (até 40 caracteres) e marca "Mostrar na
   lista" (ação `set-listing`). `GET /api/rooms/open` lista essas salas (até 100, as mais cheias primeiro)
   com nome, bicho do dono, pessoas e o que toca. A página inicial mostra a lista e atualiza a cada 10 s.
