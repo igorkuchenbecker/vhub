@@ -22,7 +22,5 @@
 
 ## Riscos e limites
 
-- O balão de chat não sobe junto com quem está no palco elevado (fica 20 px mais baixo); o balão é da frente
-  dos bichos e balões (ADRs 0021 a 0023) e pode acompanhar depois.
 - Salas que não são quarto nascem quadradas; o dono pode trocar na aba Móveis.
 - A grade não cresce: formatos maiores que 12 × 12 exigiriam mudar a câmera e a cena.
