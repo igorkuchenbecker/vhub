@@ -16,7 +16,7 @@ import {
   type Status,
 } from "../shared/protocol.ts";
 import { fromScreen, GRID, inGrid, nearestTile, separate, toScreen, walkAt, type Tile } from "../shared/iso.ts";
-import { FURNI_BY_KIND, furniDepth, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
+import { coversOf, FURNI_BY_KIND, furniDepth, isCover, placeOf, seatFacing, type PlacedFurni } from "../shared/furniture.ts";
 import { createCharacter } from "./characters.ts";
 import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
@@ -28,7 +28,7 @@ import { mountMemberCard } from "./member-card.ts";
 import { mountRanking } from "./ranking.ts";
 import { medalBadge } from "./medal.ts";
 import { medalFor, medalLabel } from "../shared/medals.ts";
-import { buildScene, DJ_SPOT, tilePoints } from "./scene-art.ts";
+import { buildScene, DJ_SPOT, setDecor, tilePoints } from "./scene-art.ts";
 import { mountDanceFloor } from "./dance-floor.ts";
 import { drawFurni } from "./furni-art.ts";
 import { mountFurniEditor } from "./furni-editor.ts";
@@ -296,8 +296,13 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   function renderFurni(): void {
     const rugs = $<SVGGElement>("rugs");
     const crowd = $<SVGGElement>("crowd");
+    const wall = $<SVGGElement>("wall-items");
     const seen = new Set<string>();
+    // Papel de parede e piso redesenham as paredes e o chão; não viram um nó (ADR 0025).
+    const covers = coversOf(conn.furni);
+    setDecor(sceneSvg, { wallpaper: covers.wallpaper?.kind, flooring: covers.flooring?.kind });
     for (const f of conn.furni) {
+      if (isCover(f.kind)) continue;
       seen.add(f.id);
       const key = `${f.kind}|${f.x}|${f.y}|${f.rot}`;
       const old = furniNodes.get(f.id);
@@ -308,7 +313,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       const title = document.createElementNS(NS, "title");
       title.textContent = `${FURNI_BY_KIND.get(f.kind)?.name ?? f.kind} de ${f.ownerName}`; // texto, nunca HTML
       node.prepend(title);
-      (FURNI_BY_KIND.get(f.kind)?.flat ? rugs : crowd).append(node);
+      (placeOf(f.kind) === "wall" ? wall : FURNI_BY_KIND.get(f.kind)?.flat ? rugs : crowd).append(node);
       furniNodes.set(f.id, { node, key, depth: furniDepth(f) });
       needSort = true;
     }

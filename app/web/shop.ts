@@ -86,7 +86,8 @@ export function mountShop(conn: RoomConnection, hooks: { onFurni?(): void } = {}
     const have = wallet?.furni.filter((f) => f.kind === it.kind).length ?? 0;
     const meta = document.createElement("span");
     meta.className = "muted small";
-    meta.textContent = `${it.price} pts · nível ${it.minLevel}+${it.seat ? " · dá para sentar" : ""}${have ? ` · você tem ${have}` : ""}`;
+    const where = { floor: it.seat ? " · dá para sentar" : "", wall: " · vai na parede", wallpaper: " · cobre as paredes", flooring: " · cobre o chão" }[it.place];
+    meta.textContent = `${it.price} pts · nível ${it.minLevel}+${where}${have ? ` · você tem ${have}` : ""}`;
     const btn = document.createElement("button");
     btn.type = "button";
     const level = levelInfo(wallet?.xp ?? 0).level;
@@ -123,17 +124,28 @@ export function mountShop(conn: RoomConnection, hooks: { onFurni?(): void } = {}
         return sec;
       }),
     );
-    const sec = document.createElement("section");
-    const h = document.createElement("h3");
-    h.textContent = "Móveis para a sala";
-    const p = document.createElement("p");
-    p.className = "muted small";
-    p.textContent = "Depois de comprar, abra a aba \"Móveis\" da sala e clique no chão para pôr.";
-    const ul = document.createElement("ul");
-    ul.className = "shop-grid plain";
-    ul.append(...FURNITURE.map(furniCard));
-    sec.append(h, p, ul);
-    list.prepend(sec);
+    // Paredes e pisos (ADR 0025) numa seção própria, logo depois dos móveis de chão.
+    const furniSection = (title: string, hint: string, items: readonly FurniDef[]) => {
+      const sec = document.createElement("section");
+      const h = document.createElement("h3");
+      h.textContent = title;
+      const p = document.createElement("p");
+      p.className = "muted small";
+      p.textContent = hint;
+      const ul = document.createElement("ul");
+      ul.className = "shop-grid plain";
+      ul.append(...items.map(furniCard));
+      sec.append(h, p, ul);
+      return sec;
+    };
+    list.prepend(
+      furniSection("Móveis para a sala", "Depois de comprar, abra a aba \"Móveis\" da sala e clique no chão para pôr.", FURNITURE.filter((f) => f.place === "floor")),
+      furniSection(
+        "Paredes e pisos",
+        "Janelas, quadros e letreiro vão nas paredes do fundo (aba \"Móveis\", aponte para a parede). Papel de parede e piso cobrem a sala toda: só o dono da sala troca, então ficam melhores no seu quarto.",
+        FURNITURE.filter((f) => f.place !== "floor"),
+      ),
+    );
   }
 
   function setWallet(w: Wallet): void {

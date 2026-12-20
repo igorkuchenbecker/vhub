@@ -28,8 +28,13 @@ import {
 import { expectedPosition, skipVotesNeeded } from "../shared/playback.ts";
 import { findPath, GRID, inGrid, walkAt, type Tile } from "../shared/iso.ts";
 import {
+  canHang,
   canPlace,
+  coversOf,
   floorMap,
+  isCover,
+  placeOf,
+  type Rot,
   FURNI_BY_KIND,
   MAX_FURNI_PER_OWNER_IN_ROOM,
   MAX_FURNI_PER_ROOM,
@@ -292,7 +297,7 @@ export class Room {
     room.skipVote = { ...snap.skipVote };
     room.kicked = new Set(snap.kicked);
     for (const f of snap.furni ?? []) {
-      if (FURNI_BY_KIND.has(f.kind) && canPlace(floorMap(room.furni.values()), f.kind, f.x, f.y, f.rot)) room.furni.set(f.id, { ...f });
+      if (room.fits(f.kind, f.x, f.y, f.rot)) room.furni.set(f.id, { ...f });
     }
     for (const s of snap.seats) {
       const xp = new SeatXp(now, room.xpScale);
@@ -355,6 +360,13 @@ export class Room {
   member(id: string): Member | undefined {
     const s = this.seats.get(id);
     return s ? { ...s.member } : undefined;
+  }
+
+  /** Cabe aqui? Móvel de chão pelo mapa do piso; item de parede pela parede (ADR 0025). */
+  private fits(kind: FurniKind, x: number, y: number, rot: Rot, ignoreId?: string): boolean {
+    if (!FURNI_BY_KIND.has(kind)) return false;
+    if (placeOf(kind) === "wall") return canHang(this.furni.values(), kind, x, y, rot, ignoreId);
+    return canPlace(floorMap(this.furni.values(), ignoreId), kind, x, y, rot);
   }
 
   furniList(): PlacedFurni[] {
@@ -822,18 +834,30 @@ export class Room {
         if ([...this.furni.values()].filter((f) => f.owner === me.tag).length >= MAX_FURNI_PER_OWNER_IN_ROOM) return reject("invalid");
         const kind = this.bank.peek(itemId, seat.profileId);
         if (!kind) return reject("forbidden");
-        if (!canPlace(floorMap(this.furni.values()), kind, x, y, rot)) return reject("invalid");
+        // Papel de parede e piso valem para a sala toda: só dono e moderação trocam (ADR 0025).
+        if (isCover(kind) && !isMod) return reject("forbidden");
+        if (!this.fits(kind, x, y, rot)) return reject("invalid");
         if (!this.bank.claim(itemId, seat.profileId, this.id)) return reject("forbidden");
+        const out: Out[] = [];
+        const replaced = isCover(kind) ? coversOf(this.furni.values())[placeOf(kind) as "wallpaper" | "flooring"] : undefined;
+        if (replaced) {
+          // O papel (ou piso) de antes volta para o inventário de quem é dono.
+          this.furni.delete(replaced.id);
+          this.bank.release(replaced.id);
+          if (replaced.owner !== me.tag) out.push(...this.inventoryOut(replaced.owner));
+        }
         this.furni.set(itemId, { id: itemId, kind, owner: me.tag, ownerName: me.name, x, y, rot });
-        return { out: [this.furniOut(), ...this.inventoryOut(me.tag)], disconnect: [] };
+        out.unshift(this.furniOut());
+        out.push(...this.inventoryOut(me.tag));
+        return { out, disconnect: [] };
       }
       case "move-furni": {
         const f = typeof action.furniId === "string" ? this.furni.get(action.furniId) : undefined;
         if (!f) return reject("invalid");
         if (f.owner !== me.tag && !isMod) return reject("forbidden");
         const { x, y, rot } = action;
-        if (!inGrid(x, y) || (rot !== 0 && rot !== 1)) return reject("invalid");
-        if (!canPlace(floorMap(this.furni.values(), f.id), f.kind, x, y, rot)) return reject("invalid");
+        if (!inGrid(x, y) || (rot !== 0 && rot !== 1) || isCover(f.kind)) return reject("invalid");
+        if (!this.fits(f.kind, x, y, rot, f.id)) return reject("invalid");
         const out: Out[] = [];
         if (f.x !== x || f.y !== y || f.rot !== rot) this.standUp(f.id, out);
         Object.assign(f, { x, y, rot });

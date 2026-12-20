@@ -4,6 +4,8 @@
 // (bichos e móveis, ordenados pela profundidade) e os balões. Arte original do vhub.
 // Coordenadas: as da cena (viewBox do index.html); ladrilho <-> cena em shared/iso.ts.
 import { BOOTH, GRID, inBooth, ORIGIN, TILE_H, TILE_W, toScreen } from "../shared/iso.ts";
+import type { FurniKind } from "../shared/furniture.ts";
+import { drawWallpaper, FLOORS, wallPlane } from "./decor-art.ts";
 import { NS } from "./ui.ts";
 import "./scene.css";
 
@@ -75,22 +77,26 @@ function backdrop(svg: SVGSVGElement): void {
   }
 }
 
-/** Paredes do fundo: painéis verticais em pixel art, faixa neon no rodapé e no alto. */
-function walls(svg: SVGSVGElement): void {
-  const g = el("g", { id: "walls", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg);
+/** Paredes do fundo: painéis verticais em pixel art (ou o papel de parede da sala), faixa neon no rodapé e no alto. */
+function walls(g: SVGGElement, wallpaper?: FurniKind): void {
+  g.replaceChildren();
   const [tx, ty] = corner(0, 0);
   const [lx, ly] = corner(0, GRID.rows);
   const [rx, ry] = corner(GRID.cols, 0);
   // Parede esquerda (ao longo de y) e direita (ao longo de x), com espessura no topo.
   el("polygon", { points: pts([[lx, ly], [tx, ty], [tx, ty - WALL_H], [lx, ly - WALL_H]]), fill: "#2a2368" }, g);
   el("polygon", { points: pts([[tx, ty], [rx, ry], [rx, ry - WALL_H], [tx, ty - WALL_H]]), fill: "#352c80" }, g);
+  // Papel de parede (ADR 0025) no lugar dos painéis, nas duas paredes.
+  const papered = wallpaper !== undefined
+    && drawWallpaper(wallPlane(g, 1, 0, GRID.rows), wallpaper, GRID.rows, WALL_H, 1)
+    && drawWallpaper(wallPlane(g, 0, 0, GRID.cols), wallpaper, GRID.cols, WALL_H, 0);
   // Painéis: uma faixa mais escura a cada ladrilho, para dar ritmo de pixel art.
-  for (let i = 0; i < GRID.rows; i++) {
+  for (let i = 0; i < GRID.rows && !papered; i++) {
     const [ax, ay] = corner(0, i + 0.08);
     const [bx, by] = corner(0, i + 0.92);
     el("polygon", { points: pts([[ax, ay - 18], [bx, by - 18], [bx, by - WALL_H + 30], [ax, ay - WALL_H + 30]]), fill: i % 2 ? "#251f5c" : "#2e2770" }, g);
   }
-  for (let i = 0; i < GRID.cols; i++) {
+  for (let i = 0; i < GRID.cols && !papered; i++) {
     const [ax, ay] = corner(i + 0.08, 0);
     const [bx, by] = corner(i + 0.92, 0);
     el("polygon", { points: pts([[ax, ay - 18], [bx, by - 18], [bx, by - WALL_H + 30], [ax, ay - WALL_H + 30]]), fill: i % 2 ? "#30287a" : "#3a318c" }, g);
@@ -109,9 +115,10 @@ function walls(svg: SVGSVGElement): void {
   el("rect", { x: rx, y: ry - WALL_H + 5, width: 10, height: WALL_H - 5, fill: "#241d5e" }, g);
 }
 
-/** Piso: ladrilhos em xadrez, com uma pista de dança no meio que acende quando a música toca. */
-function floor(svg: SVGSVGElement): void {
-  const g = el("g", { id: "floor", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg);
+/** Piso: ladrilhos em xadrez (ou o piso da sala), com luzes por cima que acendem com a música. */
+function floor(g: SVGGElement, flooring?: FurniKind): void {
+  g.replaceChildren();
+  const style = flooring ? FLOORS[flooring] : undefined;
   const [lx, ly] = corner(0, GRID.rows);
   const [rx, ry] = corner(GRID.cols, 0);
   const [bx, by] = corner(GRID.cols, GRID.rows);
@@ -126,8 +133,9 @@ function floor(svg: SVGSVGElement): void {
       const ring = danceRing(x, y);
       const dance = ring <= 1;
       const odd = (x + y) % 2 === 1;
-      const fill = dance ? (odd ? "#3b2a7a" : "#2c2063") : odd ? "#4b3f8f" : "#43387f";
-      el("polygon", { points: tilePoints(x, y), fill, stroke: "#2a2160", "stroke-width": 1 }, g);
+      const fill = style ? style.fill(x, y) : dance ? (odd ? "#3b2a7a" : "#2c2063") : odd ? "#4b3f8f" : "#43387f";
+      el("polygon", { points: tilePoints(x, y), fill, stroke: style?.stroke ?? "#2a2160", "stroke-width": 1 }, g);
+      style?.detail?.(g, x, y, (inset) => tilePoints(x, y, 0, inset));
       if (inBooth(x, y)) continue;
       el("polygon", {
         points: tilePoints(x, y, 0, 0.12),
@@ -142,7 +150,10 @@ function floor(svg: SVGSVGElement): void {
   g.append(lights);
   // Brilho de pixel na borda da frente de cada ladrilho do contorno.
   el("polyline", { points: pts([[lx, ly], [bx, by], [rx, ry]]), fill: "none", stroke: "#7d6fe0", "stroke-width": 2 }, g);
-  // Holofotes que passeiam pelo piso.
+}
+
+/** Holofotes que passeiam pelo piso. */
+function spotlights(svg: SVGSVGElement): void {
   const spots = el("g", { id: "spots", "pointer-events": "none" }, svg);
   const a = toScreen(3.5, 8.5);
   const b = toScreen(8.5, 3.5);
@@ -244,14 +255,28 @@ function booth(svg: SVGSVGElement): void {
   label.textContent = "";
 }
 
+/** Papel de parede e piso da sala (ADR 0025): redesenha as paredes e o piso só quando mudam. */
+export function setDecor(svg: SVGSVGElement, decor: { wallpaper?: FurniKind; flooring?: FurniKind }): void {
+  const key = `${decor.wallpaper ?? ""}|${decor.flooring ?? ""}`;
+  if (svg.dataset.decor === key) return;
+  svg.dataset.decor = key;
+  const w = svg.querySelector<SVGGElement>("#walls");
+  const f = svg.querySelector<SVGGElement>("#floor");
+  if (w) walls(w, decor.wallpaper);
+  if (f) floor(f, decor.flooring);
+}
+
 /** Monta o cenário na ordem: fundo, paredes, piso, palco; a multidão e os balões ficam por cima. */
 export function buildScene(svg: SVGSVGElement): void {
   svg.replaceChildren();
+  delete svg.dataset.decor;
   svg.setAttribute("shape-rendering", "geometricPrecision");
   defs(svg);
   backdrop(svg);
-  walls(svg);
-  floor(svg);
+  walls(el("g", { id: "walls", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg));
+  el("g", { id: "wall-items" }, svg);
+  floor(el("g", { id: "floor", "shape-rendering": "crispEdges", "aria-hidden": "true" }, svg));
+  spotlights(svg);
   el("g", { id: "rugs" }, svg);
   el("polygon", { id: "tile-cursor", points: tilePoints(0, 0), class: "tile-cursor", visibility: "hidden", "pointer-events": "none" }, svg);
   booth(svg);

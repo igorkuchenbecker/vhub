@@ -1,8 +1,14 @@
 // Móveis da sala (ADR 0016): comprados na loja com pontos, guardados no perfil e colocados na grade
 // isométrica. Arte original do vhub, desenhada por código em web/furni-art.ts.
-import { GRID, inBooth, inGrid, type Tile } from "./iso.ts";
+import { BOOTH, GRID, inBooth, inGrid, type Tile } from "./iso.ts";
 
-export const FURNI_KINDS = ["pufe", "sofa", "mesinha", "caixa", "lava", "planta", "tapete", "globo"] as const;
+export const FURNI_KINDS = [
+  "pufe", "sofa", "mesinha", "caixa", "lava", "planta", "tapete", "globo",
+  // Paredes e pisos (ADR 0025): itens de parede, papéis de parede e pisos.
+  "janela", "quadro-vinil", "quadro-onda", "letreiro",
+  "papel-listras", "papel-estrelas", "papel-tijolo", "papel-ondas",
+  "piso-madeira", "piso-xadrez", "piso-neon", "piso-grama",
+] as const;
 export type FurniKind = (typeof FURNI_KINDS)[number];
 
 export interface FurniDef {
@@ -18,10 +24,19 @@ export interface FurniDef {
   seat: boolean;
   /** Fica no chão (tapete): dá para andar e pôr outros móveis por cima. */
   flat: boolean;
+  /**
+   * Onde vai (ADR 0025). floor: no chão, como sempre. wall: pendurado numa das paredes do fundo (w é a
+   * largura na parede). wallpaper / flooring: cobre as paredes / o piso da sala inteira (um de cada por sala).
+   */
+  place: FurniPlace;
 }
 
-const def = (kind: FurniKind, name: string, price: number, minLevel: number, w: number, d: number, seat = false, flat = false): FurniDef =>
-  ({ kind, name, price, minLevel, w, d, seat, flat });
+export type FurniPlace = "floor" | "wall" | "wallpaper" | "flooring";
+
+const def = (kind: FurniKind, name: string, price: number, minLevel: number, w: number, d: number, seat = false, flat = false, place: FurniPlace = "floor"): FurniDef =>
+  ({ kind, name, price, minLevel, w, d, seat, flat, place });
+const wallItem = (kind: FurniKind, name: string, price: number, minLevel: number, w: number) => def(kind, name, price, minLevel, w, 1, false, false, "wall");
+const cover = (kind: FurniKind, name: string, price: number, minLevel: number, place: "wallpaper" | "flooring") => def(kind, name, price, minLevel, 1, 1, false, false, place);
 
 /** Primeira leva: preço fixo, sem caixa surpresa. */
 export const FURNITURE: readonly FurniDef[] = [
@@ -33,6 +48,18 @@ export const FURNITURE: readonly FurniDef[] = [
   def("caixa", "Caixa de som", 150, 3, 1, 1),
   def("tapete", "Tapete", 100, 1, 2, 2, false, true),
   def("globo", "Globo espelhado", 400, 5, 1, 1),
+  wallItem("janela", "Janela da cidade", 120, 1, 1),
+  wallItem("quadro-vinil", "Quadro de vinil", 80, 1, 1),
+  wallItem("quadro-onda", "Quadro do pôr do sol", 90, 1, 1),
+  wallItem("letreiro", "Letreiro neon", 250, 3, 2),
+  cover("papel-listras", "Papel de parede listrado", 150, 1, "wallpaper"),
+  cover("papel-estrelas", "Papel de parede céu estrelado", 200, 2, "wallpaper"),
+  cover("papel-tijolo", "Papel de parede tijolinho", 150, 1, "wallpaper"),
+  cover("papel-ondas", "Papel de parede de ondas", 250, 3, "wallpaper"),
+  cover("piso-madeira", "Piso de madeira", 150, 1, "flooring"),
+  cover("piso-xadrez", "Piso xadrez", 150, 1, "flooring"),
+  cover("piso-neon", "Carpete neon", 250, 3, "flooring"),
+  cover("piso-grama", "Grama sintética", 120, 1, "flooring"),
 ];
 
 export const FURNI_BY_KIND: ReadonlyMap<string, FurniDef> = new Map(FURNITURE.map((f) => [f.kind, f]));
@@ -68,8 +95,13 @@ export function size(kind: FurniKind, rot: Rot): { w: number; d: number } {
   return rot === 1 ? { w: f.d, d: f.w } : { w: f.w, d: f.d };
 }
 
-/** Ladrilhos que o móvel ocupa. */
+export const placeOf = (kind: FurniKind): FurniPlace => FURNI_BY_KIND.get(kind)?.place ?? "floor";
+/** Papel de parede ou piso: não tem lugar na grade, vale para a sala toda. */
+export const isCover = (kind: FurniKind) => placeOf(kind) === "wallpaper" || placeOf(kind) === "flooring";
+
+/** Ladrilhos do chão que o móvel ocupa (itens de parede, papéis e pisos não ocupam nenhum). */
 export function footprint(f: Pick<PlacedFurni, "kind" | "x" | "y" | "rot">): Tile[] {
+  if (placeOf(f.kind) !== "floor") return [];
   const { w, d } = size(f.kind, f.rot);
   const out: Tile[] = [];
   for (let dx = 0; dx < w; dx++) for (let dy = 0; dy < d; dy++) out.push({ x: f.x + dx, y: f.y + dy });
@@ -119,10 +151,64 @@ export function walkable(map: FloorMap, x: number, y: number): boolean {
   return inGrid(x, y) && !inBooth(x, y) && !map.solid.has(tileKey(x, y));
 }
 
-/** Cabe este móvel aqui? Dentro da grade, fora da cabine e sem encostar em outro do mesmo tipo de camada. */
+/**
+ * Itens de parede (ADR 0025). rot 0 = parede da direita (ao longo de x, y = 0); rot 1 = parede da esquerda
+ * (ao longo de y, x = 0). A posição na parede começa depois do palco (atrás dele fica o telão).
+ */
+export const WALL_START = BOOTH.w;
+
+export interface WallSlot {
+  rot: Rot;
+  /** Posição ao longo da parede, em ladrilhos. */
+  pos: number;
+}
+
+/** Posições de parede que o item ocupa, como "rot:pos". */
+export function wallSpan(f: Pick<PlacedFurni, "kind" | "x" | "y" | "rot">): string[] {
+  if (placeOf(f.kind) !== "wall") return [];
+  const w = FURNI_BY_KIND.get(f.kind)!.w;
+  const start = f.rot === 0 ? f.x : f.y;
+  return Array.from({ length: w }, (_, i) => `${f.rot}:${start + i}`);
+}
+
+/** Onde fica, na grade, um item de parede posto em `slot` (o canto de trás do item). */
+export function wallSpot(slot: WallSlot): { x: number; y: number; rot: Rot } {
+  return slot.rot === 0 ? { x: slot.pos, y: 0, rot: 0 } : { x: 0, y: slot.pos, rot: 1 };
+}
+
+/** Cabe este item de parede aqui? Na parede certa, depois do palco e sem encostar em outro. */
+export function canHang(furni: Iterable<PlacedFurni>, kind: FurniKind, x: number, y: number, rot: Rot, ignoreId?: string): boolean {
+  const d = FURNI_BY_KIND.get(kind);
+  if (!d || d.place !== "wall" || (rot !== 0 && rot !== 1)) return false;
+  const pos = rot === 0 ? x : y;
+  const other = rot === 0 ? y : x;
+  const len = rot === 0 ? GRID.cols : GRID.rows;
+  if (!Number.isInteger(pos) || other !== 0 || pos < WALL_START || pos + d.w > len) return false;
+  const used = new Set<string>();
+  for (const f of furni) if (f.id !== ignoreId) for (const k of wallSpan(f)) used.add(k);
+  return wallSpan({ kind, x, y, rot }).every((k) => !used.has(k));
+}
+
+/** Papel de parede e piso que a sala está usando (o último colocado de cada). */
+export function coversOf(furni: Iterable<PlacedFurni>): { wallpaper?: PlacedFurni; flooring?: PlacedFurni } {
+  const out: { wallpaper?: PlacedFurni; flooring?: PlacedFurni } = {};
+  for (const f of furni) {
+    const p = placeOf(f.kind);
+    if (p === "wallpaper" || p === "flooring") out[p] = f;
+  }
+  return out;
+}
+
+/**
+ * Cabe aqui? Móvel de chão: dentro da grade, fora da cabine e sem encostar em outro da mesma camada.
+ * Item de parede: ver canHang (precisa da lista da sala, então aqui só confere o formato). Papel e piso:
+ * sempre em (0, 0), rot 0; quem troca o que já estava é a sala.
+ */
 export function canPlace(map: FloorMap, kind: FurniKind, x: number, y: number, rot: Rot): boolean {
   const d = FURNI_BY_KIND.get(kind);
   if (!d || (rot !== 0 && rot !== 1)) return false;
+  if (d.place === "wallpaper" || d.place === "flooring") return x === 0 && y === 0 && rot === 0;
+  if (d.place === "wall") return true;
   for (const t of footprint({ kind, x, y, rot })) {
     if (!inGrid(t.x, t.y) || inBooth(t.x, t.y)) return false;
     const k = tileKey(t.x, t.y);
@@ -133,6 +219,7 @@ export function canPlace(map: FloorMap, kind: FurniKind, x: number, y: number, r
 
 /** Ordem de desenho: quem está mais à frente (maior x + y do canto da frente) vai por cima. */
 export function furniDepth(f: Pick<PlacedFurni, "kind" | "x" | "y" | "rot">): number {
+  if (placeOf(f.kind) !== "floor") return -1;
   const { w, d } = size(f.kind, f.rot);
   return f.x + w - 1 + (f.y + d - 1);
 }
