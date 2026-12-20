@@ -361,6 +361,25 @@ describe("social", () => {
     expect(rejected(act(a, { type: "react", emoji: "<img>" }).out)).toBe("invalid");
   });
 
+  it("gestos: acenar avisa todos, dançar e sentar ficam até andar ou levantar", () => {
+    const { room, join, act } = setup();
+    const a = join("Ana");
+    const wave = act(a, { type: "gesture", gesture: "wave" }).out;
+    expect(wave).toEqual([{ to: null, msg: { type: "wave", memberId: a } }]);
+    expect(room.member(a)?.pose).toBeUndefined();
+    const dance = act(a, { type: "gesture", gesture: "dance" }).out[0]!.msg;
+    expect(dance.type === "member" && dance.member.pose).toBe("dance");
+    act(a, { type: "gesture", gesture: "sit" });
+    expect(room.member(a)?.pose).toBe("sit");
+    expect(act(a, { type: "gesture", gesture: "sit" }).out).toEqual([]); // já sentado: nada muda
+    act(a, { type: "move", x: 300, y: 300 }, 1_000);
+    expect(room.member(a)?.pose).toBeUndefined();
+    act(a, { type: "gesture", gesture: "dance" }, 2_000);
+    act(a, { type: "gesture", gesture: "stand" }, 2_000);
+    expect(room.member(a)?.pose).toBeUndefined();
+    expect(rejected(act(a, { type: "gesture", gesture: "voar" as never }, 3_000).out)).toBe("invalid");
+  });
+
   it("prende o destino na sala e informa de onde a pessoa saiu", () => {
     const { join, act } = setup();
     const a = join("Ana");

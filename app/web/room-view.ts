@@ -21,6 +21,8 @@ import { RoomConnection } from "./connection.ts";
 import { setIconLabel } from "./icons.ts";
 import { mountProfilePanel, type ProfilePanel } from "./profile-panel.ts";
 import { mountShop } from "./shop.ts";
+import { mountGestures } from "./gestures.ts";
+import { mountMemberCard } from "./member-card.ts";
 import { mountRanking } from "./ranking.ts";
 import { medalBadge } from "./medal.ts";
 import { medalFor, medalLabel } from "../shared/medals.ts";
@@ -54,7 +56,7 @@ interface Avatar {
 }
 
 /** Cada emoji vira um jeito de o bicho reagir (animações em room.css, classes react-*). */
-const REACTION_KIND: Record<string, string> = { "❤️": "love", "🔥": "fire", "👏": "clap", "🎵": "sing", "😂": "laugh", "👀": "look" };
+const REACTION_KIND: Record<string, string> = { "❤️": "love", "🔥": "fire", "👏": "clap", "🎵": "sing", "😂": "laugh", "👀": "look", "👋": "wave" };
 const REACTION_MS = 1300;
 /** Pista em festa: tantas reações (ou "Curti!") em HYPE_WINDOW ms fazem a pista inteira pular junto. */
 const HYPE_COUNT = 5;
@@ -105,6 +107,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   const onSpotifyMessage = kind === "music" ? mountSpotifyPanel(conn) : undefined;
   profilePanel = mountProfilePanel(conn);
   const shop = mountShop(conn);
+  const memberCard = mountMemberCard(conn);
+  const gestures = mountGestures(conn, $("gestures"));
   mountRanking();
 
   const sceneSvg = $<SVGSVGElement>("scene");
@@ -151,6 +155,8 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
     renderVotes();
     renderPanels();
     renderSr();
+    gestures.refresh();
+    memberCard.refresh();
     for (const h of hooks) h.onRoomChange?.(conn);
   }
 
@@ -211,12 +217,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         const prev = a;
         prev?.node.remove();
         const node = document.createElementNS(NS, "g") as SVGGElement;
-        if (isMe) {
-          node.setAttribute("data-me", "true");
-          const title = document.createElementNS(NS, "title");
-          title.textContent = "Clique para editar meu perfil";
-          node.append(title);
-        }
+        node.setAttribute("data-member", m.id);
+        const title = document.createElementNS(NS, "title");
+        title.textContent = isMe ? "Clique para editar meu perfil" : `Ver o perfil de ${m.name}`;
+        node.append(title);
+        if (isMe) node.setAttribute("data-me", "true");
         const flip = document.createElementNS(NS, "g") as SVGGElement;
         if (prev && prev.facing < 0) flip.setAttribute("transform", "scale(-1 1)");
         flip.append(createCharacter(m.species, m.color, m.accessory, m.equipped));
@@ -836,6 +841,9 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
       case "react":
         showReaction(msg.memberId, msg.emoji);
         return;
+      case "wave":
+        showReaction(msg.memberId, "👋");
+        return;
       case "xp":
         onXp(msg.amount, msg.reason, msg.total);
         break;
@@ -909,9 +917,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
         }
       }
       if (a.reaction && a.reaction.until <= nowMs) a.reaction = undefined;
-      // Com música tocando, todo mundo na pista balança a cabeça; quem curtiu dança; quem reagiu faz a reação.
+      // Com música tocando, todo mundo na pista balança a cabeça; quem curtiu dança; quem reagiu faz a reação;
+      // quem escolheu dançar ou sentar (gesto) fica assim até andar.
       const mood = dx !== undefined ? "walking"
         : a.reaction ? `react-${a.reaction.kind}`
+        : m.pose ? `pose-${m.pose}`
         : v.woot.includes(a.id) ? "dancing"
         : v.meh.includes(a.id) ? "meh"
         : playing && m.status !== "away" ? "grooving" : "";
@@ -948,8 +958,11 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
 
   const scene = sceneSvg;
   scene.addEventListener("click", (ev) => {
-    if ((ev.target as Element | null)?.closest('[data-me="true"]')) {
-      profilePanel?.open();
+    const clicked = (ev.target as Element | null)?.closest("[data-member]");
+    if (clicked) {
+      const id = clicked.getAttribute("data-member")!;
+      if (id === conn.memberId) profilePanel?.open();
+      else memberCard.open(id);
       return;
     }
     const pt = scene.createSVGPoint(); // clique fora da pista vai para a borda mais próxima
@@ -973,6 +986,7 @@ export function openRoom(roomId: string, code: string, kind: RoomKind, profile: 
   $("vote-skip").onclick = () => conn.act({ type: "vote-skip" });
   $("room-pause").onclick = () => conn.act({ type: "pause-room", paused: !conn.room?.playback?.paused });
   $("reacts").replaceChildren(...REACTIONS.map((e) => button(e, () => conn.act({ type: "react", emoji: e }), `reagir com ${e}`)));
+
   $<HTMLFormElement>("chat-form").onsubmit = (ev) => {
     ev.preventDefault();
     const input = $<HTMLInputElement>("chat-input");
