@@ -38,6 +38,12 @@ export interface AvatarLook {
 export const REACTIONS = ["❤️", "🔥", "👏", "🎵", "😂", "👀"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
+/** Gestos do bicho. "wave" é um aceno rápido; "dance" e "sit" ficam até a pessoa andar ou levantar ("stand"). */
+export const GESTURES = ["wave", "dance", "sit", "stand"] as const;
+export type Gesture = (typeof GESTURES)[number];
+/** Pose que dura: dançando ou sentado no chão. Sem pose = em pé. */
+export type Pose = "dance" | "sit";
+
 export type Role = "owner" | "mod" | "member";
 /** "listening" | "away" (caiu ou saiu da aba) | "cant-play" (o player falhou só para essa pessoa). */
 export type Status = "listening" | "away" | "cant-play";
@@ -152,6 +158,8 @@ export interface Member {
   woots?: number;
   /** Curtidas recebidas no perfil salvo, somando todas as salas (ADR 0015). */
   likes?: number;
+  /** Dançando ou sentado (ADR 0016); some quando a pessoa anda. */
+  pose?: Pose;
 }
 
 /** Tudo da sala que todos veem, menos membros (que mudam em mensagens próprias). */
@@ -231,6 +239,8 @@ export type Action =
   | { type: "vote-request"; requestId: string }
   | { type: "remove-request"; requestId: string }
   | { type: "react"; emoji: string }
+  /** Gesto do bicho (ADR 0016): acenar, dançar, sentar ou levantar. */
+  | { type: "gesture"; gesture: Gesture }
   | { type: "chat"; text: string }
   /** Andar até o ladrilho (x, y). O servidor acha o caminho; se for um assento, senta. */
   | { type: "move"; x: number; y: number }
@@ -299,6 +309,8 @@ export type ServerMessage =
   | { type: "inventory"; furni: StoredFurni[] }
   | { type: "chat"; memberId: string; text: string; at: number }
   | { type: "react"; memberId: string; emoji: Reaction }
+  /** Aceno de alguém (gesto rápido, não muda o estado do membro). */
+  | { type: "wave"; memberId: string }
   /** Só para quem ganhou: quanto, por quê e o total novo. */
   | { type: "xp"; amount: number; reason: XpReason; total: number }
   /** Só para quem recebeu: curtidas (woots de outras pessoas) numa faixa sua e o total novo. */

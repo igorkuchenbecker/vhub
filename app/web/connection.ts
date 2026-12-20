@@ -194,6 +194,7 @@ export class RoomConnection {
           Object.assign(m, { fromX: msg.fromX, fromY: msg.fromY, x: msg.x, y: msg.y, t0: msg.t0, path: msg.path });
           if (msg.sitting) m.sitting = msg.sitting;
           else delete m.sitting;
+          delete m.pose; // andar levanta (o servidor faz o mesmo)
         }
         break;
       }
