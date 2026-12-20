@@ -30,6 +30,10 @@ dependências novas exigem autorização. Produto: `docs/PRODUCT.md`. Arquitetur
 
 ## Decisões aprovadas
 
+**A partir de 2026-12-20, não acrescente linhas nesta tabela.** Cada decisão nova fica só no ADR do
+próprio PR (`docs/adr/NNNN-nome.md`, um arquivo novo por PR), e a pasta `docs/adr/` é a lista. Assim
+PRs abertos ao mesmo tempo não brigam pela última linha da tabela (ver "Como trabalhar aqui").
+
 | Data | Decisão |
 | --- | --- |
 | 2026-12-12 | Passar de Discovery para Technical Research com três PoCs descartáveis. |
@@ -59,6 +63,11 @@ Igor (YouTube e Twitch não abrem na nuvem); leitura literal da seção III.F da
 ## Como trabalhar aqui
 
 - Mudanças por branch e pull request; nunca direto na `main`.
+- **Documentação sem conflito entre PRs:** decisão nova vai num ADR novo (não na tabela acima); guia de
+  um recurso novo vai num arquivo novo em `app/docs/recursos/` (não numa seção nova do `app/README.md`).
+  Edite os arquivos compartilhados (`AGENTS.md`, `app/README.md`) só para corrigir o que ficou errado.
+  O `.gitattributes` junta as duas versões desses arquivos num merge local (`merge=union`); o botão de
+  merge do GitHub não usa isso, então quem abre PR depois faz `git merge origin/main` antes.
 - Antes de concluir algo: `cd app && npm test && npm run typecheck` (e o mesmo em `poc/` se mexer lá).
 - Arte, músicas, fontes e imagens precisam de licença registrada. A licença do código não cobre conteúdo.
 - Referências visuais de terceiros (ex.: capturas do plug.dj) são só inspiração e não entram no repositório.
