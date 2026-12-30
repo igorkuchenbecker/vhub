@@ -55,6 +55,10 @@ const server = await startServer({
   ...(rooms ? { rooms } : {}),
   ...(build ? { build } : {}),
   ...(homesOff ? { disableHomes: true } : {}),
+}).catch((err: NodeJS.ErrnoException) => {
+  if (err.code !== "EADDRINUSE") throw err;
+  console.error(`A porta ${port} já está em uso, provavelmente por um vhub aberto antes. Use \`npm run online\`, que troca o antigo pelo novo.`);
+  process.exit(1);
 });
 console.log(`vhub server em ${server.url} (WebSocket em /ws)`);
 console.log(profiles ? `Perfis salvos em ${dbPath}.` : "Perfis desligados (VHUB_DB=off): o perfil fica só no navegador.");
@@ -66,7 +70,7 @@ if (xpFast) console.log("XP rápido ligado (VHUB_XP_RAPIDO=1): 5 min de sala vir
 if (isPublic) {
   console.log("Modo público: site pronto servido daqui; Twitch desligada.");
   console.log(`Chave de anfitrião (só você precisa dela, para criar salas): ${hostKey}`);
-  console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);
+  if (!process.env.VHUB_ONLINE) console.log(`Em outro terminal: cloudflared tunnel --url ${server.url.replace("127.0.0.1", "localhost")}`);
 }
 
 // Ctrl+C, fechar a janela do terminal (SIGHUP no Windows) ou Ctrl+Break: guarda as salas e sai.

@@ -1,0 +1,12 @@
+{
+  "name": "vhub-raiz",
+  "private": true,
+  "description": "Atalhos: rodam na pasta app/.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "online": "npm --prefix app run online",
+    "offline": "npm --prefix app run offline",
+    "public": "npm --prefix app run public",
+    "dev": "npm --prefix app run dev"
+  }
+}

@@ -524,7 +524,9 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   }, opts.tickMs ?? 250);
   const saveTimer = opts.rooms ? setInterval(saveRooms, opts.saveMs ?? 3_000) : undefined;
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    // O WebSocketServer repassa os erros do http: sem ouvinte nele, porta ocupada derrubaria o processo.
+    wss.once("error", reject);
     http.listen(opts.port ?? 8787, opts.host ?? "127.0.0.1", () => {
       const addr = http.address() as AddressInfo;
       resolve({
